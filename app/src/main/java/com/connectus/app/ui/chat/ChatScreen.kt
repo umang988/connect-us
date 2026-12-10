@@ -1,0 +1,609 @@
+package com.connectus.app.ui.chat
+
+import android.Manifest
+import android.app.NotificationManager
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BatteryAlert
+import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.LinkOff
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.PhoneInTalk
+import androidx.compose.material.icons.filled.Router
+import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SmallFloatingActionButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.connectus.app.Engine
+import com.connectus.app.Graph
+import com.connectus.app.chat.MediaInfo
+import com.connectus.app.chat.VoicePlayer
+import com.connectus.app.chat.VoiceRecorder
+import com.connectus.app.data.MessageEntity
+import com.connectus.app.net.Signaling
+import com.connectus.app.ui.call.CallActivity
+import com.connectus.app.ui.common.Avatar
+import com.connectus.app.ui.common.Time
+import com.connectus.app.ui.common.toast
+import com.connectus.app.ui.theme.LocalChatColors
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.io.File
+
+private sealed interface Item {
+    val key: String
+
+    data class Msg(val m: MessageEntity, val grouped: Boolean) : Item {
+        override val key get() = m.id
+    }
+
+    data class Day(val label: String, val after: String) : Item {
+        override val key get() = "day-$after"
+    }
+
+    data object Notice : Item {
+        override val key get() = "notice"
+    }
+}
+
+private var askedNotificationPermission = false
+
+private fun Context.granted(p: String) =
+    ContextCompat.checkSelfPermission(this, p) == PackageManager.PERMISSION_GRANTED
+
+@Composable
+fun ChatScreen(onOpenSettings: () -> Unit, onOpenImage: (String) -> Unit) {
+    val ctx = LocalContext.current
+    val c = LocalChatColors.current
+    val chat = Graph.chat
+    val prefs = Graph.prefs
+    val presence = Graph.presence
+    val scope = rememberCoroutineScope()
+
+    val version by prefs.changes.collectAsStateWithLifecycle()
+    val partnerName = remember(version) { prefs.partnerDisplayName }
+    val partnerPhoto = remember(version) { prefs.partnerPhotoPath }
+    val partnerUnpaired = remember(version) { prefs.partnerUnpaired }
+
+    var limit by remember { mutableIntStateOf(400) }
+    val messagesFlow = remember(limit) { Graph.db.messages().observeRecent(limit) }
+    val messages by messagesFlow.collectAsStateWithLifecycle(emptyList())
+    val byId = remember(messages) { messages.associateBy { it.id } }
+    val items = remember(messages) { buildItems(messages) }
+
+    val typing by presence.partnerTyping.collectAsStateWithLifecycle()
+    val active by presence.partnerActive.collectAsStateWithLifecycle()
+    val lastSeen by presence.partnerLastSeen.collectAsStateWithLifecycle()
+    val sig by Graph.signaling.state.collectAsStateWithLifecycle()
+    val failures by Graph.link.failures.collectAsStateWithLifecycle()
+
+    var text by rememberSaveable { mutableStateOf("") }
+    var replyTo by remember { mutableStateOf<MessageEntity?>(null) }
+    var highlighted by remember { mutableStateOf<String?>(null) }
+    var showAttach by remember { mutableStateOf(false) }
+    var menuOpen by remember { mutableStateOf(false) }
+    var confirmClear by remember { mutableStateOf(false) }
+    var confirmRepair by remember { mutableStateOf(false) }
+    var resumeTick by remember { mutableIntStateOf(0) }
+    val listState = rememberLazyListState()
+
+    // ---- visibility: read receipts, no notifications while looking at the chat ----
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, e ->
+            when (e) {
+                Lifecycle.Event.ON_RESUME -> {
+                    chat.chatVisible = true
+                    chat.markSeen()
+                    resumeTick++
+                }
+                Lifecycle.Event.ON_PAUSE -> chat.chatVisible = false
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            chat.chatVisible = false
+        }
+    }
+
+    // Load older messages when scrolled near the top.
+    LaunchedEffect(listState, items.size) {
+        snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
+            .collect { last -> if (last >= items.size - 8 && messages.size >= limit) limit += 400 }
+    }
+    // Follow new messages when already at the bottom (or when I sent it).
+    val newest = messages.firstOrNull()
+    LaunchedEffect(newest?.id) {
+        if (newest != null && (listState.firstVisibleItemIndex <= 2 || newest.fromMe)) listState.animateScrollToItem(0)
+    }
+
+    // ---- typing indicator (outgoing) ----
+    var lastTypingSent by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(text) {
+        if (text.isNotEmpty()) {
+            val now = System.currentTimeMillis()
+            if (now - lastTypingSent > 3_000) {
+                lastTypingSent = now
+                chat.setTyping(true)
+            }
+            delay(4_000)
+            lastTypingSent = 0
+            chat.setTyping(false)
+        }
+    }
+
+    // ---- voice notes ----
+    val recorder = remember { VoiceRecorder(ctx) }
+    var recordingSince by remember { mutableStateOf<Long?>(null) }
+    var recordingMs by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(recordingSince) {
+        while (recordingSince != null) {
+            recordingMs = System.currentTimeMillis() - (recordingSince ?: break)
+            delay(200)
+        }
+    }
+    DisposableEffect(Unit) { onDispose { recorder.cancel() } }
+
+    // ---- permissions and pickers ----
+    var pendingCallVideo by remember { mutableStateOf<Boolean?>(null) }
+    fun launchCall(video: Boolean) {
+        if (Graph.calls.ui.value.inCall) {
+            ctx.startActivity(Intent(ctx, CallActivity::class.java))
+            return
+        }
+        Graph.calls.startCall(video && ctx.granted(Manifest.permission.CAMERA))
+        ctx.startActivity(Intent(ctx, CallActivity::class.java))
+    }
+    val callPermissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        val video = pendingCallVideo ?: return@rememberLauncherForActivityResult
+        pendingCallVideo = null
+        if (ctx.granted(Manifest.permission.RECORD_AUDIO)) launchCall(video)
+        else ctx.toast("Calls need microphone permission")
+    }
+    fun call(video: Boolean) {
+        if (partnerUnpaired) return
+        val needed = buildList {
+            add(Manifest.permission.RECORD_AUDIO)
+            if (video) add(Manifest.permission.CAMERA)
+        }.filterNot { ctx.granted(it) }
+        if (needed.isEmpty()) launchCall(video) else {
+            pendingCallVideo = video
+            callPermissions.launch(needed.toTypedArray())
+        }
+    }
+
+    val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) ctx.toast("Tap the mic again to record")
+    }
+    fun startRecording() {
+        if (!ctx.granted(Manifest.permission.RECORD_AUDIO)) {
+            micPermission.launch(Manifest.permission.RECORD_AUDIO)
+            return
+        }
+        VoicePlayer.stop()
+        val f = File(ctx.cacheDir, "rec_${System.currentTimeMillis()}.m4a")
+        if (recorder.start(f)) {
+            recordingMs = 0
+            recordingSince = System.currentTimeMillis()
+        } else ctx.toast("Couldn't start recording")
+    }
+    fun stopRecording(send: Boolean) {
+        if (send) {
+            val result = recorder.stop()
+            if (result != null) chat.sendVoiceNote(result.first, result.second, replyTo?.id)
+            else ctx.toast("Hold on a little longer to record")
+            replyTo = null
+        } else recorder.cancel()
+        recordingSince = null
+    }
+
+    val pickMedia = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(20)) { uris ->
+        uris.forEachIndexed { i, uri -> chat.sendMedia(uri, replyTo = if (i == 0) replyTo?.id else null) }
+        replyTo = null
+    }
+    val pickDocs = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        uris.forEach { chat.sendMedia(it) }
+    }
+    var cameraUri by remember { mutableStateOf<Uri?>(null) }
+    val takePicture = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val uri = cameraUri
+        if (ok && uri != null) chat.sendMedia(uri, replyTo = replyTo?.id)
+        replyTo = null
+    }
+    fun openCamera() {
+        val dir = File(ctx.cacheDir, "camera").apply { mkdirs() }
+        val file = File(dir, "IMG_${System.currentTimeMillis()}.jpg")
+        val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", file)
+        cameraUri = uri
+        takePicture.launch(uri)
+    }
+    val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) openCamera() else ctx.toast("Camera permission is needed to take photos")
+    }
+    fun camera() {
+        if (ctx.granted(Manifest.permission.CAMERA)) openCamera() else cameraPermission.launch(Manifest.permission.CAMERA)
+    }
+
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= 33 && !askedNotificationPermission &&
+            !ctx.granted(Manifest.permission.POST_NOTIFICATIONS)
+        ) {
+            askedNotificationPermission = true
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    // ---- reliability banners ----
+    val pm = ctx.getSystemService(PowerManager::class.java)
+    val batteryOk = remember(resumeTick, version) {
+        prefs.batteryBannerDismissed || pm.isIgnoringBatteryOptimizations(ctx.packageName)
+    }
+    val fullScreenOk = remember(resumeTick) {
+        Build.VERSION.SDK_INT < 34 || ctx.getSystemService(NotificationManager::class.java).canUseFullScreenIntent()
+    }
+    val notificationsOk = remember(resumeTick) {
+        Build.VERSION.SDK_INT < 33 || ctx.granted(Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    val currentItems by rememberUpdatedState(items)
+    val callRef = rememberUpdatedState<(Boolean) -> Unit> { video -> call(video) }
+    val actions = remember {
+        BubbleActions(
+            onOpenImage = onOpenImage,
+            onOpenFile = { m -> m.filePath?.let { MediaInfo.openExternally(ctx, it, m.mime) } },
+            onQuoteClick = { id ->
+                scope.launch {
+                    val index = currentItems.indexOfFirst { it.key == id }
+                    if (index >= 0) {
+                        listState.animateScrollToItem(index)
+                        highlighted = id
+                        delay(1_200)
+                        highlighted = null
+                    }
+                }
+            },
+            onReply = { replyTo = it },
+            onReact = { m, e -> chat.react(m.id, e) },
+            onCopy = { m ->
+                ctx.getSystemService(ClipboardManager::class.java)
+                    .setPrimaryClip(ClipData.newPlainText("message", m.text.orEmpty()))
+                if (Build.VERSION.SDK_INT < 33) ctx.toast("Copied")
+            },
+            onDeleteForMe = { chat.deleteForMe(it.id) },
+            onDeleteForEveryone = { chat.deleteForEveryone(it.id) },
+            onCallBack = { video -> callRef.value(video) },
+        )
+    }
+
+    val subtitle = when {
+        partnerUnpaired -> "not connected"
+        sig != Signaling.State.CONNECTED -> "connecting…"
+        typing -> "typing…"
+        active -> "online"
+        lastSeen > 0 -> Time.lastSeen(ctx, lastSeen)
+        else -> "tap here for settings"
+    }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(c.background)
+    ) {
+        // ---- top bar ----
+        Surface(color = c.topBar, shadowElevation = 2.dp) {
+            Row(
+                Modifier
+                    .statusBarsPadding()
+                    .height(62.dp)
+                    .padding(start = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(30.dp))
+                        .clickable(onClick = onOpenSettings)
+                        .padding(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Avatar(partnerName, partnerPhoto, 42.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Column {
+                        Text(
+                            partnerName, color = c.onTopBar, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            subtitle, color = c.onTopBarSecondary, fontSize = 12.5.sp,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                IconButton(onClick = { call(video = true) }) { Icon(Icons.Default.Videocam, "Video call", tint = c.onTopBar) }
+                IconButton(onClick = { call(video = false) }) { Icon(Icons.Default.Call, "Voice call", tint = c.onTopBar) }
+                Box {
+                    IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, "More", tint = c.onTopBar) }
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        DropdownMenuItem(text = { Text("Settings") }, onClick = { menuOpen = false; onOpenSettings() })
+                        DropdownMenuItem(text = { Text("Clear chat") }, onClick = { menuOpen = false; confirmClear = true })
+                    }
+                }
+            }
+        }
+
+        // ---- banners ----
+        val callUi by Graph.calls.ui.collectAsStateWithLifecycle()
+        if (callUi.inCall) {
+            Banner(Icons.Default.PhoneInTalk, "Tap to return to your call", "Return") {
+                ctx.startActivity(Intent(ctx, CallActivity::class.java))
+            }
+        }
+        when {
+            partnerUnpaired -> Banner(
+                Icons.Default.LinkOff, "$partnerName removed this connection on their phone.", "Pair again",
+            ) { confirmRepair = true }
+
+            !notificationsOk -> Banner(Icons.Default.Notifications, "Turn on notifications so you never miss a message or call.", "Turn on") {
+                ctx.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName))
+            }
+
+            !fullScreenOk -> Banner(Icons.Default.PhoneInTalk, "Allow full-screen alerts so incoming calls ring like a phone call.", "Allow") {
+                runCatching {
+                    ctx.startActivity(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:${ctx.packageName}")))
+                }
+            }
+
+            !batteryOk -> Banner(
+                Icons.Default.BatteryAlert,
+                "Let Connect Us run in the background so calls reach you even when the app is closed.",
+                "Allow",
+                onClose = { prefs.batteryBannerDismissed = true },
+            ) {
+                runCatching {
+                    ctx.startActivity(
+                        Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${ctx.packageName}"))
+                    )
+                }
+            }
+
+            failures >= 3 && !Graph.rtc.hasTurn && sig == Signaling.State.CONNECTED && lastSeen > 0 -> Banner(
+                Icons.Default.Router,
+                "Can't open a direct connection to $partnerName right now. Some mobile networks block direct links; adding a TURN relay in Settings fixes this.",
+                "Settings",
+            ) { onOpenSettings() }
+        }
+
+        // ---- messages ----
+        BoxWithConstraints(Modifier.weight(1f)) {
+            val bubbleMax = maxWidth * 0.82f
+            LazyColumn(
+                state = listState,
+                reverseLayout = true,
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                items(items, key = { it.key }, contentType = { it::class }) { item ->
+                    when (item) {
+                        is Item.Msg -> MessageRow(
+                            m = item.m,
+                            quoted = item.m.replyToId?.let { byId[it] },
+                            partnerName = partnerName,
+                            grouped = item.grouped,
+                            highlighted = highlighted == item.m.id,
+                            maxWidth = bubbleMax,
+                            actions = actions,
+                        )
+                        is Item.Day -> DateChip(item.label)
+                        Item.Notice -> EncryptionNotice()
+                    }
+                }
+            }
+            val showJump by remember { derivedStateOf { listState.firstVisibleItemIndex > 4 } }
+            if (showJump) {
+                SmallFloatingActionButton(
+                    onClick = { scope.launch { listState.animateScrollToItem(0) } },
+                    containerColor = c.inputBg,
+                    contentColor = c.textSecondary,
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(12.dp),
+                ) { Icon(Icons.Default.KeyboardArrowDown, "Jump to latest") }
+            }
+        }
+
+        // ---- composer ----
+        Column(
+            Modifier
+                .navigationBarsPadding()
+                .imePadding()
+        ) {
+            if (partnerUnpaired) {
+                Text(
+                    "You can't send messages until you pair again.",
+                    color = c.textSecondary,
+                    fontSize = 13.sp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                )
+            } else {
+                replyTo?.let { ReplyPreview(it, partnerName) { replyTo = null } }
+                Composer(
+                    text = text,
+                    onTextChange = { text = it },
+                    recordingMs = if (recordingSince != null) recordingMs else null,
+                    onSend = {
+                        chat.sendText(text, replyTo?.id)
+                        text = ""
+                        replyTo = null
+                        chat.setTyping(false)
+                    },
+                    onAttach = { showAttach = true },
+                    onCamera = { camera() },
+                    onMicTap = { startRecording() },
+                    onRecordCancel = { stopRecording(send = false) },
+                    onRecordSend = { stopRecording(send = true) },
+                )
+            }
+        }
+    }
+
+    if (showAttach) {
+        AttachSheet(
+            onDismiss = { showAttach = false },
+            onGallery = {
+                pickMedia.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+            },
+            onCamera = { camera() },
+            onDocument = { pickDocs.launch(arrayOf("*/*")) },
+            onAudio = { pickDocs.launch(arrayOf("audio/*")) },
+        )
+    }
+
+    if (confirmClear) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text("Clear this chat?") },
+            text = { Text("All messages, photos and files will be deleted from this phone. Your partner's copy is not affected.") },
+            confirmButton = {
+                TextButton(onClick = { confirmClear = false; chat.clearChat() }) {
+                    Text("Clear", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } },
+        )
+    }
+
+    if (confirmRepair) {
+        AlertDialog(
+            onDismissRequest = { confirmRepair = false },
+            title = { Text("Erase and pair again?") },
+            text = { Text("This erases the chat and keys on this phone so you can pair again from scratch.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmRepair = false
+                    Engine.unpairAndWipe(ctx)
+                }) { Text("Erase", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { confirmRepair = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+private fun buildItems(messages: List<MessageEntity>): List<Item> {
+    val out = ArrayList<Item>(messages.size + 16)
+    for (i in messages.indices) {
+        val m = messages[i]
+        val older = messages.getOrNull(i + 1)
+        val sameDay = older != null && Time.sameDay(m.sortTs, older.sortTs)
+        val grouped = sameDay && older!!.fromMe == m.fromMe && older.kind != "call" && m.kind != "call"
+        out += Item.Msg(m, grouped)
+        if (!sameDay) out += Item.Day(Time.dayLabel(m.sortTs), m.id)
+    }
+    out += Item.Notice
+    return out
+}
+
+@Composable
+private fun Banner(
+    icon: ImageVector,
+    text: String,
+    action: String,
+    onClose: (() -> Unit)? = null,
+    onAction: () -> Unit,
+) {
+    val c = LocalChatColors.current
+    Surface(color = c.systemBubble) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onAction)
+                .padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(icon, null, tint = c.onSystemBubble, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(10.dp))
+            Text(text, color = c.onSystemBubble, fontSize = 13.sp, modifier = Modifier.weight(1f), lineHeight = 17.sp)
+            TextButton(onClick = onAction) { Text(action, color = c.accent, fontWeight = FontWeight.SemiBold) }
+            if (onClose != null) {
+                IconButton(onClick = onClose) {
+                    Icon(Icons.Default.Close, "Dismiss", tint = c.onSystemBubble.copy(alpha = 0.6f), modifier = Modifier.size(18.dp))
+                }
+            }
+        }
+    }
+}

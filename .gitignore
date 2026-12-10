@@ -1,0 +1,24 @@
+# Gradle / build output
+.gradle/
+build/
+.kotlin/
+captures/
+dist/
+
+# Local machine config
+local.properties
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# Build artifacts and signing keys (never commit)
+*.apk
+*.aab
+*.jks
+*.keystore
+
+# OS
+.DS_Store
+Thumbs.db
