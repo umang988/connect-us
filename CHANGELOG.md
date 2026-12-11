@@ -33,6 +33,8 @@ computer whose debug key signed the copies already installed.
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-11
+
 ### Added
 - Pick light or dark in Settings › Colors. System, the default, still follows your phone.
 - Settings › Reliability now says whether notifications and full-screen call alerts are on, like Background activity already did. Tap one to change it. Full-screen call alerts only appear on Android 14 and later.
@@ -85,7 +87,8 @@ computer whose debug key signed the copies already installed.
 - Biometric app lock; pairing keys protected by the Android Keystore.
 - Light and dark themes.
 
-[Unreleased]: https://github.com/umang988/connect-us/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/umang988/connect-us/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/umang988/connect-us/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/umang988/connect-us/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/umang988/connect-us/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/umang988/connect-us/releases/tag/v1.0.0

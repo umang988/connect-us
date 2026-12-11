@@ -19,8 +19,8 @@ android {
         applicationId = "com.connectus.app$appIdSuffix"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "1.2.0"
+        versionCode = 4
+        versionName = "1.3.0"
         resValue("string", "app_name", if (appIdSuffix.isEmpty()) "Connect Us" else "Connect Us $appIdSuffix")
         // Settings › About › updates installs the published com.connectus.app APK. A side-by-side test copy must
         // not offer it: the installer would replace the real app instead of updating the copy.
