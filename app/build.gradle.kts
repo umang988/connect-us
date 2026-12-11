@@ -22,7 +22,7 @@ android {
         versionCode = 2
         versionName = "1.1.0"
         resValue("string", "app_name", if (appIdSuffix.isEmpty()) "Connect Us" else "Connect Us $appIdSuffix")
-        // Settings › App updates installs the published com.connectus.app APK. A side-by-side test copy must
+        // Settings › About › updates installs the published com.connectus.app APK. A side-by-side test copy must
         // not offer it: the installer would replace the real app instead of updating the copy.
         buildConfigField("boolean", "SELF_UPDATE", appIdSuffix.isEmpty().toString())
     }

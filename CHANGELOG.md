@@ -18,7 +18,7 @@ Each release updates three things together:
 
 Work that is not released yet goes under **Unreleased** at the top.
 
-Then publish the release, so phones can update from Settings › App updates:
+Then publish the release, so phones can update from Settings › About:
 
 ```sh
 ./gradlew assembleRelease
@@ -32,6 +32,9 @@ using the app. Android only updates an app from an APK signed with the same key,
 computer whose debug key signed the copies already installed.
 
 ## [Unreleased]
+
+### Changed
+- Settings: App updates and How it works now sit together under About, each as one short line. The update row just says whether you're up to date or an update is available, and tapping it still checks, downloads or installs. Tap the ⓘ for the details and what's new. Tap How it works to open or close the explanation.
 
 ## [1.1.0] - 2026-12-11
 

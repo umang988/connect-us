@@ -12,6 +12,12 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -51,6 +57,7 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Person
@@ -61,6 +68,7 @@ import androidx.compose.material.icons.filled.SdStorage
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -80,11 +88,13 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -92,6 +102,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -352,32 +363,16 @@ fun SettingsScreen(onBack: () -> Unit) {
                 ) { dialog = Dialog.Unpair }
             }
 
-            if (BuildConfig.SELF_UPDATE) {
-                val updates = Graph.updates
-                androidx.compose.runtime.LaunchedEffect(Unit) { updates.refresh() }
-                val update by updates.state.collectAsStateWithLifecycle()
-                Section("App updates")
-                Group { UpdateRow(update, onClick = updates::onTap) }
-            }
-
-            Section("How it works")
+            Section("About")
             Group {
-                Row(Modifier.padding(16.dp)) {
-                    IconTile(Icons.Default.Info)
-                    Spacer(Modifier.width(14.dp))
-                    Text(
-                        "Your phones talk to each other directly using WebRTC. Messages, photos, voice notes and calls are " +
-                            "encrypted on your phone and decrypted only on your partner's phone (DTLS / SRTP).\n\n" +
-                            "To find each other, the phones send tiny encrypted \"knock\" messages through a public " +
-                            "relay (the doorbell server). It can't read them and keeps nothing.\n\n" +
-                            "Because nothing is stored on a server, messages sent while your partner is offline wait on " +
-                            "your phone (clock icon) and are delivered the moment both phones are online.\n\n" +
-                            (if (BuildConfig.SELF_UPDATE) "App updates asks GitHub for the newest version of the app and " +
-                                "downloads it from there. Nothing about you or your chats is sent.\n\n" else "") +
-                            "Version ${BuildConfig.VERSION_NAME}",
-                        color = c.textSecondary, fontSize = 13.sp, lineHeight = 19.sp,
-                    )
+                if (BuildConfig.SELF_UPDATE) {
+                    val updates = Graph.updates
+                    androidx.compose.runtime.LaunchedEffect(Unit) { updates.refresh() }
+                    val update by updates.state.collectAsStateWithLifecycle()
+                    UpdateRow(update, onClick = updates::onTap)
+                    RowDivider()
                 }
+                HowItWorks()
             }
             Spacer(Modifier.height(32.dp))
         }
@@ -473,29 +468,54 @@ private fun Item(icon: ImageVector, title: String, subtitle: String, danger: Boo
     }
 }
 
-/** Looking for a new version, and fetching it: the row reads as the next thing a tap will do. */
+/**
+ * Looking for a new version, and fetching it, as one short line: tapping the row does the next thing (check,
+ * download, install), and the "i" opens the details and what's new.
+ */
 @Composable
 private fun UpdateRow(state: UpdateState, onClick: () -> Unit) {
     val c = LocalChatColors.current
     val current = BuildConfig.VERSION_NAME
-    val (title, detail) = when (state) {
-        UpdateState.Checking -> "Checking for updates" to "Looking on GitHub for a newer version…"
-        UpdateState.UpToDate -> "Check for updates" to "You have the latest version, $current."
+    var open by rememberSaveable { mutableStateOf(false) }
+    val release = when (state) {
+        is UpdateState.Available -> state.release
+        is UpdateState.Downloading -> state.release
+        is UpdateState.Downloaded -> state.release
+        is UpdateState.Failed -> state.release
+        UpdateState.Checking, UpdateState.UpToDate -> null
+    }
+    val size = release?.let(::megabytes)
+    val (title, subtitle, detail) = when (state) {
+        UpdateState.Checking ->
+            Triple("Checking for updates", "Version $current", "Looking on GitHub for a newer version…")
+        UpdateState.UpToDate ->
+            Triple("Check for updates", "Up to date · $current", "You have the latest version, $current.")
         is UpdateState.Available -> {
-            val size = megabytes(state.release)?.let { " ($it)" }.orEmpty()
-            val both = if (isMajorUpgrade(state.release.version, current)) {
-                " Your partner needs this version too, or your phones can't talk."
-            } else ""
-            "Update now" to "Version ${state.release.version} is ready$size. You have $current. " +
-                "Your chats and pairing stay as they are.$both"
+            val v = state.release.version
+            val major = isMajorUpgrade(v, current)
+            Triple(
+                "Update available",
+                if (major) "$v · both phones need it" else "Tap to update to $v",
+                "Version $v is ready${size?.let { " ($it)" }.orEmpty()}. You have $current. " +
+                    "Your chats and pairing stay as they are." +
+                    if (major) " Your partner needs this version too, or your phones can't talk." else "",
+            )
         }
-        is UpdateState.Downloading -> {
-            val done = state.progress?.let { "${(it * 100).roundToInt()}%" } ?: "Starting"
-            "Downloading ${state.release.version}" to done + megabytes(state.release)?.let { " of $it" }.orEmpty()
-        }
-        is UpdateState.Downloaded ->
-            "Install ${state.release.version}" to "Tap Update on the screen Android shows. If it closed, tap here."
-        is UpdateState.Failed -> (if (state.release != null) "Update now" else "Check for updates") to state.message
+        is UpdateState.Downloading -> Triple(
+            "Downloading update",
+            (state.progress?.let { "${(it * 100).roundToInt()}%" } ?: "Starting") + size?.let { " of $it" }.orEmpty(),
+            "Getting version ${state.release.version}. Your chats and pairing stay as they are.",
+        )
+        is UpdateState.Downloaded -> Triple(
+            "Ready to install",
+            "Tap to install ${state.release.version}",
+            "Tap Update on the screen Android shows. If it closed, tap Ready to install.",
+        )
+        is UpdateState.Failed -> Triple(
+            if (state.release != null) "Update didn't download" else "Couldn't check for updates",
+            "Tap to try again",
+            state.message,
+        )
     }
     val working = state is UpdateState.Checking || state is UpdateState.Downloading
     Row(
@@ -503,7 +523,7 @@ private fun UpdateRow(state: UpdateState, onClick: () -> Unit) {
             .fillMaxWidth()
             .heightIn(min = 64.dp)
             .clickable(enabled = !working, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconTile(Icons.Default.SystemUpdate)
@@ -514,26 +534,90 @@ private fun UpdateRow(state: UpdateState, onClick: () -> Unit) {
                 fontWeight = if (state is UpdateState.Available) FontWeight.SemiBold else FontWeight.Normal,
             )
             Text(
-                detail, fontSize = 13.5.sp, lineHeight = 19.sp,
+                subtitle, fontSize = 13.5.sp, lineHeight = 19.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 color = if (state is UpdateState.Failed) c.danger else c.textSecondary,
             )
         }
-        Spacer(Modifier.width(8.dp))
-        Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
-            if (working) CircularProgressIndicator(Modifier.size(18.dp), color = c.primary, strokeWidth = 2.dp)
-            else Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = c.textSecondary, modifier = Modifier.size(20.dp))
+        if (working) {
+            Spacer(Modifier.width(8.dp))
+            CircularProgressIndicator(Modifier.size(18.dp), color = c.primary, strokeWidth = 2.dp)
+        }
+        IconButton(onClick = { open = !open }) {
+            Icon(
+                if (open) Icons.Filled.Info else Icons.Outlined.Info,
+                if (open) "Hide update details" else "Show update details",
+                tint = if (open) c.primary else c.textSecondary,
+                modifier = Modifier.size(22.dp),
+            )
         }
     }
-    if (state is UpdateState.Available && state.release.notes.isNotBlank()) {
-        Column(Modifier.padding(start = 66.dp, end = 16.dp, bottom = 14.dp)) {
+    Expandable(open) {
+        Text(detail, color = c.textSecondary, fontSize = 13.sp, lineHeight = 18.sp)
+        if (release != null && release.notes.isNotBlank()) {
+            Spacer(Modifier.height(10.dp))
             Text("What's new", color = c.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(2.dp))
             Text(
-                readableNotes(state.release.notes),
+                readableNotes(release.notes),
                 color = c.textSecondary, fontSize = 13.sp, lineHeight = 18.sp,
                 maxLines = 12, overflow = TextOverflow.Ellipsis,
             )
         }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            "Updates come from the app's GitHub page. Nothing about you or your chats is sent.",
+            color = c.textSecondary, fontSize = 12.sp, lineHeight = 17.sp,
+        )
+    }
+}
+
+/** One row that opens to explain how the app works. */
+@Composable
+private fun HowItWorks() {
+    val c = LocalChatColors.current
+    var open by rememberSaveable { mutableStateOf(false) }
+    val turn by animateFloatAsState(if (open) 180f else 0f, label = "arrow")
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 64.dp)
+            .clickable(onClickLabel = if (open) "Hide" else "Show") { open = !open }
+            .semantics { stateDescription = if (open) "Expanded" else "Collapsed" }
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconTile(Icons.Default.Info)
+        Spacer(Modifier.width(14.dp))
+        Text("How it works", fontSize = 16.sp, lineHeight = 22.sp, color = c.text, modifier = Modifier.weight(1f))
+        Spacer(Modifier.width(8.dp))
+        Icon(
+            Icons.Default.KeyboardArrowDown, null, tint = c.textSecondary,
+            modifier = Modifier.size(22.dp).rotate(turn),
+        )
+    }
+    Expandable(open) {
+        Text(
+            "Your phones talk to each other directly using WebRTC. Messages, photos, voice notes and calls are " +
+                "encrypted on your phone and decrypted only on your partner's phone (DTLS / SRTP).\n\n" +
+                "To find each other, the phones send tiny encrypted \"knock\" messages through a public " +
+                "relay (the doorbell server). It can't read them and keeps nothing.\n\n" +
+                "Because nothing is stored on a server, messages sent while your partner is offline wait on " +
+                "your phone (clock icon) and are delivered the moment both phones are online.\n\n" +
+                "Version ${BuildConfig.VERSION_NAME}",
+            color = c.textSecondary, fontSize = 13.sp, lineHeight = 19.sp,
+        )
+    }
+}
+
+/** The part of a row that slides open beneath it, lined up with the row's title. */
+@Composable
+private fun Expandable(open: Boolean, content: @Composable ColumnScope.() -> Unit) {
+    AnimatedVisibility(
+        visible = open,
+        enter = expandVertically() + fadeIn(),
+        exit = shrinkVertically() + fadeOut(),
+    ) {
+        Column(Modifier.padding(start = 66.dp, end = 16.dp, bottom = 16.dp), content = content)
     }
 }
 

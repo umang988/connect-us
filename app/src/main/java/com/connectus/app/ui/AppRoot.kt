@@ -93,7 +93,7 @@ fun AppRoot(activity: FragmentActivity) {
 }
 
 /**
- * Settings › App updates: a downloaded update goes straight to Android's installer, which asks before replacing
+ * Settings › About › updates: a downloaded update goes straight to Android's installer, which asks before replacing
  * the app. Runs on any screen once unlocked, and waits while the app is in the background.
  */
 @Composable

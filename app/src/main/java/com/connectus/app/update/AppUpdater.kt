@@ -28,8 +28,8 @@ sealed interface UpdateState {
 }
 
 /**
- * Settings › App updates: looks for a newer version each time Settings opens, and fetches it when the user taps
- * Update now. One per process ([com.connectus.app.Graph.updates]), so a download carries on after the user leaves
+ * Settings › About › updates: looks for a newer version each time Settings opens, and fetches it when the user
+ * taps the update row. One per process ([com.connectus.app.Graph.updates]), so a download carries on after the user leaves
  * Settings, and AppRoot hands the APK to Android's installer as soon as it is in.
  */
 class AppUpdater(
