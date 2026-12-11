@@ -30,7 +30,8 @@ import kotlin.math.min
 /**
  * Chat protocol over the direct link.
  *
- * Text frames are JSON: msg, fend, ack, read, typing, del, react, profile.
+ * Text frames are JSON: msg, fend, ack, read, typing, del, react, edit, profile, unpair.
+ * Unknown frame types are ignored, so an older version simply doesn't see a newer feature.
  * Binary frames carry file bytes: [16-byte message UUID][chunk].
  * Messages are stored locally first (status PENDING) and go out as soon as the link is up.
  */
@@ -197,6 +198,22 @@ class ChatRepository(
         }
     }
 
+    /**
+     * Changes the text (or caption) of one of my messages. If the partner already has it, an
+     * edit frame updates their copy; if it hasn't gone out yet, it simply goes out with the new text.
+     */
+    fun editMessage(id: String, newText: String) {
+        val body = newText.trim()
+        if (body.isEmpty()) return
+        scope.launch {
+            val m = dao.get(id) ?: return@launch
+            if (!m.fromMe || m.deleted || m.text == null || m.text == body) return@launch
+            dao.setEditedText(id, body)
+            ops.add(PendingOp(json = JSONObject().put("t", "edit").put("id", id).put("x", body).toString()))
+            kick()
+        }
+    }
+
     fun deleteForMe(id: String) {
         scope.launch {
             dao.get(id)?.let { deleteFiles(it) }
@@ -270,6 +287,7 @@ class ChatRepository(
         val header = JSONObject()
             .put("t", "msg").put("id", m.id).put("ts", m.ts).put("k", m.kind)
             .putOpt("x", m.text).putOpt("r", m.replyToId)
+        if (m.edited) header.put("ed", true)
         val file = m.filePath?.let { File(it) }
         if (m.isMedia) {
             if (file == null || !file.exists()) {
@@ -329,6 +347,15 @@ class ChatRepository(
                 }
             }
             "react" -> dao.setTheirReaction(j.getString("id"), j.optString("e").ifEmpty { null })
+            "edit" -> {
+                val id = j.getString("id")
+                val text = j.optString("x").trim()
+                val m = dao.get(id)
+                // Only the sender can edit, and only a message that still has text.
+                if (m != null && !m.fromMe && !m.deleted && m.text != null && text.isNotEmpty() && text != m.text) {
+                    dao.setEditedText(id, text)
+                }
+            }
             "profile" -> j.optString("name").takeIf { it.isNotBlank() }?.let {
                 if (it != prefs.partnerSelfName) prefs.partnerSelfName = it
             }
@@ -352,6 +379,7 @@ class ChatRepository(
             sortTs = existing?.sortTs ?: System.currentTimeMillis(),
             status = Status.UNSEEN,
             replyToId = j.optString("r").ifEmpty { null },
+            edited = j.optBoolean("ed"),
         )
         if (kind == Kind.IMAGE || kind == Kind.VIDEO || kind == Kind.AUDIO || kind == Kind.FILE) {
             val name = j.optString("fn", "file").replace(Regex("[/\\\\:*?\"<>|]"), "_").take(120)

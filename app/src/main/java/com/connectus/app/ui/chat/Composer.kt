@@ -28,8 +28,10 @@ import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.PhotoLibrary
@@ -43,12 +45,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -90,10 +95,47 @@ fun ReplyPreview(m: MessageEntity, partnerName: String, onCancel: () -> Unit) {
     }
 }
 
+/** Above the composer while one of my messages is being edited: what it said before, and a way out. */
+@Composable
+fun EditPreview(m: MessageEntity, onCancel: () -> Unit) {
+    val c = LocalChatColors.current
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 10.dp, end = 66.dp)
+            .fill(c.card, RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp), border = c.cardBorder)
+            .padding(6.dp)
+    ) {
+        Row(
+            Modifier
+                .clip(RoundedCornerShape(14.dp))
+                .background(c.quoteIn),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Default.Edit, null, tint = c.primary, modifier = Modifier.padding(start = 12.dp).size(18.dp))
+            Column(
+                Modifier
+                    .weight(1f)
+                    .padding(start = 10.dp, top = 8.dp, bottom = 8.dp)
+            ) {
+                Text("Edit message", color = c.primary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                Text(previewText(m), color = c.textSecondary, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            IconButton(onClick = onCancel) { Icon(Icons.Default.Close, "Cancel editing", tint = c.textSecondary) }
+        }
+    }
+}
+
+/**
+ * The message field and its buttons. While [editing], it holds the text of one of my messages:
+ * attachments, the camera and voice notes are put away, and the round button saves the change.
+ */
 @Composable
 fun Composer(
-    text: String,
-    onTextChange: (String) -> Unit,
+    text: TextFieldValue,
+    onTextChange: (TextFieldValue) -> Unit,
+    focusRequester: FocusRequester,
+    editing: Boolean,
     recordingMs: Long?,
     onSend: () -> Unit,
     onAttach: () -> Unit,
@@ -103,6 +145,8 @@ fun Composer(
     onRecordSend: () -> Unit,
 ) {
     val c = LocalChatColors.current
+    val empty = text.text.isEmpty()
+    val blank = text.text.isBlank()
     Row(
         Modifier
             .fillMaxWidth()
@@ -127,7 +171,7 @@ fun Composer(
                             .padding(vertical = 14.dp),
                         contentAlignment = Alignment.CenterStart,
                     ) {
-                        if (text.isEmpty()) Text("Message", color = c.textSecondary, fontSize = 16.5.sp)
+                        if (empty) Text("Message", color = c.textSecondary, fontSize = 16.5.sp)
                         BasicTextField(
                             value = text,
                             onValueChange = onTextChange,
@@ -135,13 +179,19 @@ fun Composer(
                             cursorBrush = SolidColor(c.primary),
                             maxLines = 6,
                             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusRequester(focusRequester),
                         )
                     }
-                    IconButton(onClick = onAttach, modifier = Modifier.padding(bottom = 1.dp)) {
-                        Icon(Icons.Default.AttachFile, "Attach", tint = c.textSecondary)
+                    if (editing) {
+                        Spacer(Modifier.width(14.dp))
+                    } else {
+                        IconButton(onClick = onAttach, modifier = Modifier.padding(bottom = 1.dp)) {
+                            Icon(Icons.Default.AttachFile, "Attach", tint = c.textSecondary)
+                        }
                     }
-                    if (text.isEmpty()) {
+                    if (empty && !editing) {
                         IconButton(onClick = onCamera, modifier = Modifier.padding(bottom = 1.dp)) {
                             Icon(Icons.Default.CameraAlt, "Camera", tint = c.textSecondary)
                         }
@@ -150,23 +200,34 @@ fun Composer(
             }
         }
         Spacer(Modifier.width(8.dp))
-        val sendMode = text.isNotBlank() || recordingMs != null
+        val saveMode = editing && recordingMs == null
+        val sendMode = !blank || recordingMs != null
         Box(
             Modifier
                 .size(50.dp)
+                // A message can't be edited down to nothing: the check stays dim until there's text.
+                .alpha(if (saveMode && blank) 0.45f else 1f)
                 .accentFill(c, CircleShape)
-                .clickable(role = Role.Button) {
+                .clickable(role = Role.Button, enabled = !(saveMode && blank)) {
                     when {
                         recordingMs != null -> onRecordSend()
-                        text.isNotBlank() -> onSend()
+                        !blank -> onSend()
                         else -> onMicTap()
                     }
                 },
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                if (sendMode) Icons.AutoMirrored.Filled.Send else Icons.Default.Mic,
-                contentDescription = if (sendMode) "Send" else "Record voice message",
+                when {
+                    saveMode -> Icons.Default.Check
+                    sendMode -> Icons.AutoMirrored.Filled.Send
+                    else -> Icons.Default.Mic
+                },
+                contentDescription = when {
+                    saveMode -> "Save edit"
+                    sendMode -> "Send"
+                    else -> "Record voice message"
+                },
                 tint = c.onAccent,
             )
         }

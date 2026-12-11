@@ -1,6 +1,7 @@
 package com.connectus.app.data
 
 import android.content.Context
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
@@ -11,6 +12,8 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 object Kind {
@@ -56,6 +59,8 @@ data class MessageEntity(
     val progress: Int = 100,
     val replyToId: String? = null,
     val deleted: Boolean = false,
+    /** The text (or caption) was changed after sending. Shown as "edited" on both phones. */
+    @ColumnInfo(defaultValue = "0") val edited: Boolean = false,
     val myReaction: String? = null,
     val theirReaction: String? = null,
     val callVideo: Boolean = false,
@@ -65,7 +70,7 @@ data class MessageEntity(
     val isMedia get() = kind == Kind.IMAGE || kind == Kind.VIDEO || kind == Kind.AUDIO || kind == Kind.FILE
 }
 
-/** Control actions (delete-for-everyone, reactions) waiting for the direct link. */
+/** Control actions (delete-for-everyone, reactions, edits) waiting for the direct link. */
 @Entity(tableName = "pending_ops")
 data class PendingOp(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -113,8 +118,11 @@ interface MessageDao {
     @Query("SELECT MAX(ts) FROM messages WHERE fromMe = 0 AND kind != 'call'")
     suspend fun maxIncomingTs(): Long?
 
-    @Query("UPDATE messages SET deleted = 1, text = NULL, filePath = NULL, thumbPath = NULL, replyToId = NULL, myReaction = NULL, theirReaction = NULL, progress = 100 WHERE id = :id")
+    @Query("UPDATE messages SET deleted = 1, edited = 0, text = NULL, filePath = NULL, thumbPath = NULL, replyToId = NULL, myReaction = NULL, theirReaction = NULL, progress = 100 WHERE id = :id")
     suspend fun markDeleted(id: String)
+
+    @Query("UPDATE messages SET text = :text, edited = 1 WHERE id = :id AND deleted = 0")
+    suspend fun setEditedText(id: String, text: String)
 
     @Query("UPDATE messages SET myReaction = :emoji WHERE id = :id")
     suspend fun setMyReaction(id: String, emoji: String?)
@@ -147,13 +155,22 @@ interface PendingOpDao {
     suspend fun clear()
 }
 
-@Database(entities = [MessageEntity::class, PendingOp::class], version = 1, exportSchema = false)
+@Database(entities = [MessageEntity::class, PendingOp::class], version = 2, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun messages(): MessageDao
     abstract fun ops(): PendingOpDao
 
     companion object {
         fun build(context: Context): AppDatabase =
-            Room.databaseBuilder(context, AppDatabase::class.java, "connectus.db").build()
+            Room.databaseBuilder(context, AppDatabase::class.java, "connectus.db")
+                .addMigrations(MIGRATION_1_2)
+                .build()
+
+        /** 2: messages can be edited after sending. Every chat already on the phone is kept. */
+        private val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE messages ADD COLUMN edited INTEGER NOT NULL DEFAULT 0")
+            }
+        }
     }
 }

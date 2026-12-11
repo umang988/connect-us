@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -42,6 +43,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import com.connectus.app.ui.theme.ChatColors
 import com.connectus.app.ui.theme.LocalChatColors
 import com.connectus.app.ui.theme.accentFill
 import com.connectus.app.ui.theme.fill
@@ -164,8 +166,34 @@ fun IconTile(
     }
 }
 
-private val MenuShape = RoundedCornerShape(20.dp)
+val MenuShape = RoundedCornerShape(20.dp)
 private val MenuItemShape = RoundedCornerShape(14.dp)
+
+/** Shadow under menus and other floating cards: deeper in Citrus glow, faint in the dark. */
+val ChatColors.menuElevation: Dp
+    get() = when {
+        depth -> 12.dp
+        isDark -> 2.dp
+        else -> 6.dp
+    }
+
+/**
+ * A floating card drawn like [AppMenu] (card fill, hairline border, menu shadow), for popups that
+ * aren't a plain dropdown, such as the reactions and actions that open when you hold a message.
+ */
+@Composable
+fun MenuCard(modifier: Modifier = Modifier, shape: Shape = MenuShape, content: @Composable () -> Unit) {
+    val c = LocalChatColors.current
+    Surface(
+        modifier,
+        shape = shape,
+        color = c.surface,
+        shadowElevation = c.menuElevation,
+        border = c.cardBorder?.let { BorderStroke(1.dp, it) },
+    ) {
+        Box(Modifier.background(c.card)) { content() }
+    }
+}
 
 /**
  * Popup menu drawn like the app's cards: rounded, on the palette's card fill and hairline
@@ -185,11 +213,7 @@ fun AppMenu(expanded: Boolean, onDismissRequest: () -> Unit, content: @Composabl
         shape = MenuShape,
         containerColor = c.surface,
         tonalElevation = 0.dp,
-        shadowElevation = when {
-            c.depth -> 12.dp
-            c.isDark -> 2.dp
-            else -> 6.dp
-        },
+        shadowElevation = c.menuElevation,
         border = c.cardBorder?.let { BorderStroke(1.dp, it) },
         content = content,
     )

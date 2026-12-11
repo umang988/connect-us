@@ -11,6 +11,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -74,9 +75,13 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -125,6 +130,15 @@ private sealed interface Item {
     }
 }
 
+/** The emoji picker opened from a held message's reaction bar. */
+private sealed interface EmojiSheet {
+    /** + on the bar: react to [m] with any emoji. */
+    data class React(val m: MessageEntity) : EmojiSheet
+
+    /** A quick reaction held on the bar: swap it for another. */
+    data class Swap(val index: Int) : EmojiSheet
+}
+
 private var askedNotificationPermission = false
 
 private fun Context.granted(p: String) =
@@ -143,6 +157,7 @@ fun ChatScreen(onOpenSettings: () -> Unit, onOpenImage: (String) -> Unit) {
     val partnerName = remember(version) { prefs.partnerDisplayName }
     val partnerPhoto = remember(version) { prefs.partnerPhotoPath }
     val partnerUnpaired = remember(version) { prefs.partnerUnpaired }
+    val quickReactions = remember(version) { prefs.quickReactions }
 
     var limit by remember { mutableIntStateOf(400) }
     val messagesFlow = remember(limit) { Graph.db.messages().observeRecent(limit) }
@@ -156,10 +171,16 @@ fun ChatScreen(onOpenSettings: () -> Unit, onOpenImage: (String) -> Unit) {
     val sig by Graph.signaling.state.collectAsStateWithLifecycle()
     val failures by Graph.link.failures.collectAsStateWithLifecycle()
 
-    var text by rememberSaveable { mutableStateOf("") }
+    var text by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
     var replyTo by remember { mutableStateOf<MessageEntity?>(null) }
+    // Editing one of my messages: the composer holds its text until it's saved or cancelled.
+    // What was being typed before is put aside and comes back afterwards.
+    var editingId by rememberSaveable { mutableStateOf<String?>(null) }
+    var textBeforeEdit by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
+    var replyBeforeEdit by remember { mutableStateOf<MessageEntity?>(null) }
     var highlighted by remember { mutableStateOf<String?>(null) }
     var showAttach by remember { mutableStateOf(false) }
+    var emojiSheet by remember { mutableStateOf<EmojiSheet?>(null) }
     var menuOpen by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
     var confirmRepair by remember { mutableStateOf(false) }
@@ -200,14 +221,18 @@ fun ChatScreen(onOpenSettings: () -> Unit, onOpenImage: (String) -> Unit) {
 
     // ---- typing indicator (outgoing) ----
     var lastTypingSent by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(text) {
-        if (text.isNotEmpty()) {
+    LaunchedEffect(text.text, editingId) {
+        // Changing an old message isn't typing a new one, so editing doesn't show "typing…".
+        if (text.text.isNotEmpty() && editingId == null) {
             val now = System.currentTimeMillis()
             if (now - lastTypingSent > 3_000) {
                 lastTypingSent = now
                 chat.setTyping(true)
             }
             delay(4_000)
+            lastTypingSent = 0
+            chat.setTyping(false)
+        } else if (lastTypingSent != 0L) {
             lastTypingSent = 0
             chat.setTyping(false)
         }
@@ -224,6 +249,43 @@ fun ChatScreen(onOpenSettings: () -> Unit, onOpenImage: (String) -> Unit) {
         }
     }
     DisposableEffect(Unit) { onDispose { recorder.cancel() } }
+
+    // ---- replying and editing open the keyboard, ready to type ----
+    val composerFocus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(replyTo?.id, editingId) {
+        // While recording or unpaired there's no text field to focus.
+        if ((replyTo != null || editingId != null) && recordingSince == null && !partnerUnpaired) {
+            composerFocus.requestFocus()
+            keyboard?.show()
+        }
+    }
+
+    fun startEdit(m: MessageEntity) {
+        if (editingId == null) {
+            textBeforeEdit = text
+            replyBeforeEdit = replyTo
+        }
+        replyTo = null
+        editingId = m.id
+        val old = m.text.orEmpty()
+        text = TextFieldValue(old, selection = TextRange(old.length))
+    }
+    fun endEdit() {
+        editingId = null
+        text = textBeforeEdit
+        replyTo = replyBeforeEdit
+        textBeforeEdit = TextFieldValue()
+        replyBeforeEdit = null
+    }
+    // The message went away while being edited (deleted on either phone, or the chat was cleared).
+    val editing = editingId?.let { byId[it] }
+    LaunchedEffect(editingId, editing == null, editing?.deleted) {
+        val id = editingId ?: return@LaunchedEffect
+        val m = Graph.db.messages().get(id)
+        if (m == null || m.deleted) endEdit()
+    }
+    BackHandler(enabled = editingId != null) { endEdit() }
 
     // ---- permissions and pickers ----
     var pendingCallVideo by remember { mutableStateOf<Boolean?>(null) }
@@ -344,13 +406,19 @@ fun ChatScreen(onOpenSettings: () -> Unit, onOpenImage: (String) -> Unit) {
                     }
                 }
             },
-            onReply = { replyTo = it },
+            onReply = {
+                if (editingId != null) endEdit()
+                replyTo = it
+            },
             onReact = { m, e -> chat.react(m.id, e) },
+            onMoreReactions = { m -> emojiSheet = EmojiSheet.React(m) },
+            onChangeQuickReaction = { i -> emojiSheet = EmojiSheet.Swap(i) },
             onCopy = { m ->
                 ctx.getSystemService(ClipboardManager::class.java)
                     .setPrimaryClip(ClipData.newPlainText("message", m.text.orEmpty()))
                 if (Build.VERSION.SDK_INT < 33) ctx.toast("Copied")
             },
+            onEdit = { m -> startEdit(m) },
             onDeleteForMe = { chat.deleteForMe(it.id) },
             onDeleteForEveryone = { chat.deleteForEveryone(it.id) },
             onCallBack = { video -> callRef.value(video) },
@@ -480,6 +548,8 @@ fun ChatScreen(onOpenSettings: () -> Unit, onOpenImage: (String) -> Unit) {
                             grouped = item.grouped,
                             highlighted = highlighted == item.m.id,
                             maxWidth = bubbleMax,
+                            canReply = !partnerUnpaired,
+                            quickReactions = quickReactions,
                             actions = actions,
                         )
                         is Item.Day -> DateChip(item.label)
@@ -517,16 +587,27 @@ fun ChatScreen(onOpenSettings: () -> Unit, onOpenImage: (String) -> Unit) {
                         .padding(16.dp),
                 )
             } else {
-                replyTo?.let { ReplyPreview(it, partnerName) { replyTo = null } }
+                when {
+                    editing != null -> EditPreview(editing) { endEdit() }
+                    else -> replyTo?.let { ReplyPreview(it, partnerName) { replyTo = null } }
+                }
                 Composer(
                     text = text,
                     onTextChange = { text = it },
+                    focusRequester = composerFocus,
+                    editing = editingId != null,
                     recordingMs = if (recordingSince != null) recordingMs else null,
                     onSend = {
-                        chat.sendText(text, replyTo?.id)
-                        text = ""
-                        replyTo = null
-                        chat.setTyping(false)
+                        val id = editingId
+                        if (id != null) {
+                            chat.editMessage(id, text.text)
+                            endEdit()
+                        } else {
+                            chat.sendText(text.text, replyTo?.id)
+                            text = TextFieldValue()
+                            replyTo = null
+                            chat.setTyping(false)
+                        }
                     },
                     onAttach = { showAttach = true },
                     onCamera = { camera() },
@@ -548,6 +629,14 @@ fun ChatScreen(onOpenSettings: () -> Unit, onOpenImage: (String) -> Unit) {
             onDocument = { pickDocs.launch(arrayOf("*/*")) },
             onAudio = { pickDocs.launch(arrayOf("audio/*")) },
         )
+    }
+
+    when (val sheet = emojiSheet) {
+        is EmojiSheet.React -> EmojiPickerSheet(title = "React with any emoji", onDismiss = { emojiSheet = null }) { e ->
+            if (e != sheet.m.myReaction) chat.react(sheet.m.id, e)
+        }
+        is EmojiSheet.Swap -> QuickReactionSheet(sheet.index, onDismiss = { emojiSheet = null })
+        null -> Unit
     }
 
     if (confirmClear) {

@@ -78,6 +78,8 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-tooling")
 
     implementation("androidx.biometric:biometric:1.1.0")
+    // Full emoji picker for reactions (categories, recents, skin tones)
+    implementation("androidx.emoji2:emoji2-emojipicker:1.7.0")
 
     implementation("androidx.room:room-runtime:2.8.4")
     implementation("androidx.room:room-ktx:2.8.4")

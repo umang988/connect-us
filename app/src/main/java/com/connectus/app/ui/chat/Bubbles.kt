@@ -26,12 +26,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
-import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Call
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Done
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Lock
@@ -51,6 +47,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -62,9 +59,15 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -88,17 +91,12 @@ import com.connectus.app.chat.VoicePlayer
 import com.connectus.app.data.Kind
 import com.connectus.app.data.MessageEntity
 import com.connectus.app.data.Status
-import com.connectus.app.ui.common.AppMenu
-import com.connectus.app.ui.common.AppMenuDivider
-import com.connectus.app.ui.common.AppMenuItem
 import com.connectus.app.ui.common.Time
 import com.connectus.app.ui.theme.ChatColors
 import com.connectus.app.ui.theme.LocalChatColors
 import com.connectus.app.ui.theme.fill
 import java.io.File
 import kotlin.math.max
-
-val REACTIONS = listOf("❤️", "😂", "😮", "😢", "🙏", "👍")
 
 /**
  * Colors for what sits inside one bubble. My bubbles can be a strong color (tangerine, plum,
@@ -157,7 +155,13 @@ class BubbleActions(
     val onQuoteClick: (String) -> Unit,
     val onReply: (MessageEntity) -> Unit,
     val onReact: (MessageEntity, String?) -> Unit,
+    /** The reaction bar's +: react with any emoji. */
+    val onMoreReactions: (MessageEntity) -> Unit,
+    /** A quick reaction held on the bar: swap it for another emoji. */
+    val onChangeQuickReaction: (Int) -> Unit,
     val onCopy: (MessageEntity) -> Unit,
+    /** Change the text of one of my messages, in the composer. */
+    val onEdit: (MessageEntity) -> Unit,
     val onDeleteForMe: (MessageEntity) -> Unit,
     val onDeleteForEveryone: (MessageEntity) -> Unit,
     val onCallBack: (Boolean) -> Unit,
@@ -172,6 +176,8 @@ fun MessageRow(
     grouped: Boolean,
     highlighted: Boolean,
     maxWidth: Dp,
+    canReply: Boolean,
+    quickReactions: List<String>,
     actions: BubbleActions,
 ) {
     if (m.kind == Kind.CALL) {
@@ -179,7 +185,17 @@ fun MessageRow(
         return
     }
     val c = LocalChatColors.current
-    var menu by remember { mutableStateOf(false) }
+    val view = LocalView.current
+    // Held: the reactions and actions are open, above the bubble (true) or below it (false).
+    var menuAbove by remember { mutableStateOf<Boolean?>(null) }
+    // Opened by tapping the reaction chip: just the reactions, to change mine. Reset when it closes.
+    var reactionsOnly by remember { mutableStateOf(false) }
+    // The delete confirmation is open, from the left swipe or from TalkBack's Delete action.
+    var askDelete by remember { mutableStateOf(false) }
+    // Goes up each time a double tap adds the heart, to play HeartPop.
+    var hearts by remember { mutableIntStateOf(0) }
+    // Where the bubble is, read only when it's held. Not state: moving it needn't redraw anything.
+    val bubble = remember { arrayOfNulls<LayoutCoordinates>(1) }
     val shape = if (m.fromMe) {
         RoundedCornerShape(topStart = 18.dp, topEnd = if (grouped) 18.dp else 6.dp, bottomStart = 18.dp, bottomEnd = 18.dp)
     } else {
@@ -189,105 +205,115 @@ fun MessageRow(
     val hasReactions = !m.deleted && (m.myReaction != null || m.theirReaction != null)
     val ink = remember(c, m.fromMe) { inkFor(c, m.fromMe) }
 
-    Row(
-        Modifier
+    MessageSwipe(
+        m = m,
+        partnerName = partnerName,
+        canReply = canReply,
+        actions = actions,
+        askDelete = askDelete,
+        onAskDelete = { askDelete = it },
+        modifier = Modifier
             .fillMaxWidth()
-            .background(if (highlighted) c.primary.copy(alpha = 0.16f) else Color.Transparent)
-            .padding(start = 10.dp, end = 10.dp, top = if (grouped) 2.dp else 8.dp, bottom = if (hasReactions) 16.dp else 2.dp),
-        horizontalArrangement = if (m.fromMe) Arrangement.End else Arrangement.Start,
+            // Also tinted while held, tying the open reactions and actions to their message.
+            .background(if (highlighted || menuAbove != null) c.primary.copy(alpha = 0.16f) else Color.Transparent),
     ) {
-        Box {
-            Box(
-                Modifier
-                    .widthIn(min = 64.dp, max = maxWidth)
-                    .fill(
-                        if (m.fromMe) c.bubbleOut else c.bubbleIn,
-                        shape,
-                        if (m.fromMe) c.bubbleOutLift else c.bubbleInLift,
-                    )
-                    .combinedClickable(
-                        onClick = {
-                            if (m.deleted) return@combinedClickable
-                            when (m.kind) {
-                                Kind.IMAGE -> if (complete) m.filePath?.let(actions.onOpenImage)
-                                Kind.VIDEO, Kind.FILE -> if (complete) actions.onOpenFile(m)
-                            }
-                        },
-                        onLongClick = { menu = true },
-                    ),
-            ) {
-                CompositionLocalProvider(LocalInk provides ink) {
-                    BubbleContent(m, quoted, partnerName, actions)
-                }
-            }
-            if (hasReactions) {
-                Surface(
-                    color = c.surface,
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(2.dp, c.wall),
-                    shadowElevation = 1.dp,
-                    modifier = Modifier
-                        .align(if (m.fromMe) Alignment.BottomEnd else Alignment.BottomStart)
-                        .offset(x = if (m.fromMe) (-10).dp else 10.dp, y = 16.dp),
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(start = 10.dp, end = 10.dp, top = if (grouped) 2.dp else 8.dp, bottom = if (hasReactions) 16.dp else 2.dp),
+            horizontalArrangement = if (m.fromMe) Arrangement.End else Arrangement.Start,
+        ) {
+            Box {
+                Box(
+                    Modifier
+                        .widthIn(min = 64.dp, max = maxWidth)
+                        .fill(
+                            if (m.fromMe) c.bubbleOut else c.bubbleIn,
+                            shape,
+                            if (m.fromMe) c.bubbleOutLift else c.bubbleInLift,
+                        )
+                        .onPlaced { bubble[0] = it }
+                        // Reply and delete are swipes, which TalkBack can't make: offer them as actions here,
+                        // on the node TalkBack focuses.
+                        .semantics {
+                            customActions = listOfNotNull(
+                                if (canReply && !m.deleted) CustomAccessibilityAction("Reply") { actions.onReply(m); true } else null,
+                                CustomAccessibilityAction("Delete") { askDelete = true; true },
+                            )
+                        }
+                        .combinedClickable(
+                            onClick = {
+                                if (m.deleted) return@combinedClickable
+                                when (m.kind) {
+                                    Kind.IMAGE -> if (complete) m.filePath?.let(actions.onOpenImage)
+                                    Kind.VIDEO, Kind.FILE -> if (complete) actions.onOpenFile(m)
+                                }
+                            },
+                            // A deleted message has nothing to react to, copy or edit.
+                            onLongClickLabel = if (m.deleted) null else "Reactions and actions",
+                            onLongClick = if (m.deleted) null else ({ menuAbove = moreRoomAbove(bubble[0], view) }),
+                            // Deleted messages can't be reacted to; leaving this off also keeps their taps instant.
+                            onDoubleClick = if (m.deleted) null else ({
+                                val adding = m.myReaction != DOUBLE_TAP_REACTION
+                                actions.onReact(m, if (adding) DOUBLE_TAP_REACTION else null)
+                                if (adding) hearts++
+                            }),
+                        ),
                 ) {
-                    Text(
-                        listOfNotNull(m.theirReaction, m.myReaction).distinct().joinToString(""),
-                        fontSize = 14.sp,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
-                    )
+                    CompositionLocalProvider(LocalInk provides ink) {
+                        BubbleContent(m, quoted, partnerName, actions, onHold = { menuAbove = moreRoomAbove(bubble[0], view) })
+                    }
                 }
-            }
-            MessageMenu(m, menu, onDismiss = { menu = false }, actions)
-        }
-    }
-}
-
-@Composable
-private fun MessageMenu(m: MessageEntity, expanded: Boolean, onDismiss: () -> Unit, actions: BubbleActions) {
-    val c = LocalChatColors.current
-    AppMenu(expanded = expanded, onDismissRequest = onDismiss) {
-        if (!m.deleted) {
-            Row(Modifier.padding(horizontal = 4.dp)) {
-                REACTIONS.forEach { e ->
-                    Text(
-                        e,
-                        fontSize = 24.sp,
+                if (hasReactions) {
+                    Surface(
+                        color = c.surface,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(2.dp, c.wall),
+                        shadowElevation = 1.dp,
                         modifier = Modifier
-                            .clip(CircleShape)
-                            .background(if (m.myReaction == e) c.primary.copy(alpha = 0.22f) else Color.Transparent)
-                            .clickable {
-                                actions.onReact(m, if (m.myReaction == e) null else e)
-                                onDismiss()
-                            }
-                            .padding(6.dp),
+                            .align(if (m.fromMe) Alignment.BottomEnd else Alignment.BottomStart)
+                            .offset(x = if (m.fromMe) (-10).dp else 10.dp, y = 16.dp),
+                    ) {
+                        Text(
+                            listOfNotNull(m.theirReaction, m.myReaction).distinct().joinToString(""),
+                            fontSize = 14.sp,
+                            modifier = Modifier
+                                .clickable(onClickLabel = "Change reaction", role = Role.Button) {
+                                    reactionsOnly = true
+                                    menuAbove = moreRoomAbove(bubble[0], view)
+                                }
+                                .padding(horizontal = 6.dp, vertical = 1.dp),
+                        )
+                    }
+                }
+                HeartPop(hearts, Modifier.matchParentSize())
+                menuAbove?.let { above ->
+                    MessageActions(
+                        m, above, canEdit = canReply, quickReactions = quickReactions, actions = actions,
+                        onDismiss = { menuAbove = null; reactionsOnly = false },
+                        reactionsOnly = reactionsOnly,
                     )
                 }
             }
-            AppMenuDivider()
-            AppMenuItem("Reply", Icons.AutoMirrored.Filled.Reply, onClick = { actions.onReply(m); onDismiss() })
-            if (!m.text.isNullOrEmpty()) {
-                AppMenuItem("Copy", Icons.Default.ContentCopy, onClick = { actions.onCopy(m); onDismiss() })
-            }
-            AppMenuDivider()
-        }
-        AppMenuItem("Delete for me", Icons.Default.Delete, danger = true, onClick = { actions.onDeleteForMe(m); onDismiss() })
-        if (m.fromMe && !m.deleted) {
-            AppMenuItem(
-                "Delete for everyone", Icons.Default.DeleteForever, danger = true,
-                onClick = { actions.onDeleteForEveryone(m); onDismiss() },
-            )
         }
     }
 }
 
 @Composable
-private fun BubbleContent(m: MessageEntity, quoted: MessageEntity?, partnerName: String, actions: BubbleActions) {
+private fun BubbleContent(
+    m: MessageEntity,
+    quoted: MessageEntity?,
+    partnerName: String,
+    actions: BubbleActions,
+    /** Holding the quote opens the message's reactions and actions, like holding the rest of the bubble. */
+    onHold: () -> Unit,
+) {
     val ink = ink()
     val media = !m.deleted && (m.kind == Kind.IMAGE || m.kind == Kind.VIDEO)
     Column(Modifier.padding(if (media) 4.dp else 0.dp)) {
         if (m.replyToId != null && !m.deleted) {
             Box(Modifier.padding(start = if (media) 0.dp else 5.dp, end = if (media) 0.dp else 5.dp, top = if (media) 0.dp else 5.dp)) {
-                Quote(quoted, partnerName, onClick = { actions.onQuoteClick(m.replyToId) })
+                Quote(quoted, partnerName, onClick = { actions.onQuoteClick(m.replyToId) }, onLongClick = onHold)
             }
         }
         when {
@@ -324,7 +350,7 @@ private fun BubbleContent(m: MessageEntity, quoted: MessageEntity?, partnerName:
 }
 
 @Composable
-private fun Quote(q: MessageEntity?, partnerName: String, onClick: () -> Unit) {
+private fun Quote(q: MessageEntity?, partnerName: String, onClick: () -> Unit, onLongClick: () -> Unit) {
     val ink = ink()
     Row(
         Modifier
@@ -332,7 +358,12 @@ private fun Quote(q: MessageEntity?, partnerName: String, onClick: () -> Unit) {
             .height(IntrinsicSize.Min)
             .clip(RoundedCornerShape(13.dp))
             .background(ink.quote)
-            .clickable(onClick = onClick),
+            .combinedClickable(
+                onClickLabel = "Show original message",
+                onLongClickLabel = "Reactions and actions",
+                onLongClick = onLongClick,
+                onClick = onClick,
+            ),
     ) {
         Column(
             Modifier
@@ -383,6 +414,10 @@ private fun Meta(m: MessageEntity, onDark: Boolean = false) {
     val ink = ink()
     val ctx = LocalContext.current
     Row(verticalAlignment = Alignment.CenterVertically) {
+        if (m.edited && !m.deleted) {
+            Text("edited", fontSize = 11.5.sp, color = if (onDark) Color.White else ink.secondary)
+            Spacer(Modifier.width(4.dp))
+        }
         Text(Time.clock(ctx, m.ts), fontSize = 11.5.sp, color = if (onDark) Color.White else ink.secondary)
         if (m.fromMe && !m.deleted) {
             Spacer(Modifier.width(3.dp))

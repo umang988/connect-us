@@ -21,6 +21,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,6 +48,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AddReaction
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.BatteryChargingFull
@@ -118,6 +121,9 @@ import com.connectus.app.Graph
 import com.connectus.app.chat.MediaInfo
 import com.connectus.app.core.AppForeground
 import com.connectus.app.core.Crypto
+import com.connectus.app.core.QuickReactions
+import com.connectus.app.ui.chat.Emoji
+import com.connectus.app.ui.chat.QuickReactionSheet
 import com.connectus.app.ui.common.AppBar
 import com.connectus.app.ui.common.Avatar
 import com.connectus.app.ui.common.IconTile
@@ -154,6 +160,7 @@ fun SettingsScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val version by prefs.changes.collectAsStateWithLifecycle()
     var dialog by remember { mutableStateOf<Dialog?>(null) }
+    var quickSlot by remember { mutableStateOf<QuickSlot?>(null) }
     var resumeTick by remember { mutableIntStateOf(0) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { resumeTick++ }
 
@@ -256,6 +263,16 @@ fun SettingsScreen(onBack: () -> Unit) {
                     "Light or dark follows your phone's setting.",
                     color = c.textSecondary, fontSize = 13.sp, lineHeight = 18.sp,
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
+                )
+            }
+
+            Section("Reactions")
+            Group {
+                QuickReactionsEditor(
+                    list = remember(version) { prefs.quickReactions },
+                    onEdit = { quickSlot = QuickSlot(it) },
+                    onAdd = { quickSlot = QuickSlot(null) },
+                    onReset = { prefs.quickReactions = QuickReactions.Default },
                 )
             }
 
@@ -399,6 +416,68 @@ fun SettingsScreen(onBack: () -> Unit) {
             onDismiss = { dialog = null },
         ) { Engine.unpairAndWipe(ctx) }
         null -> Unit
+    }
+    quickSlot?.let { QuickReactionSheet(it.index, onDismiss = { quickSlot = null }) }
+}
+
+/** The quick reaction being changed in its picker, or a new one when [index] is null. */
+private data class QuickSlot(val index: Int?)
+
+/**
+ * The emojis on the bar that opens when you hold a message. Tapping one opens the picker to swap
+ * or remove it; + adds another, up to [QuickReactions.MAX].
+ */
+@Composable
+private fun QuickReactionsEditor(list: List<String>, onEdit: (Int) -> Unit, onAdd: () -> Unit, onReset: () -> Unit) {
+    val c = LocalChatColors.current
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 64.dp)
+            .padding(start = 16.dp, end = 8.dp, top = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconTile(Icons.Default.AddReaction)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text("Quick reactions", fontSize = 16.sp, lineHeight = 22.sp, color = c.text)
+            Text(
+                "Shown when you hold a message. Tap one to change or remove it.",
+                fontSize = 13.5.sp, color = c.textSecondary, lineHeight = 19.sp,
+            )
+        }
+        if (list != QuickReactions.Default) {
+            TextButton(onClick = onReset) { Text("Reset", color = c.primary, fontWeight = FontWeight.SemiBold) }
+        }
+    }
+    FlowRow(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        val slot = RoundedCornerShape(14.dp)
+        list.forEachIndexed { i, e ->
+            Box(
+                Modifier
+                    .size(48.dp)
+                    .clip(slot)
+                    .background(c.alt)
+                    .clickable(onClickLabel = "Change or remove", role = Role.Button) { onEdit(i) },
+                contentAlignment = Alignment.Center,
+            ) { Emoji(e, 26.dp) }
+        }
+        if (list.size < QuickReactions.MAX) {
+            Box(
+                Modifier
+                    .size(48.dp)
+                    .clip(slot)
+                    .border(1.dp, c.line, slot)
+                    .clickable(role = Role.Button, onClick = onAdd),
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.Default.Add, "Add a quick reaction", tint = c.primary, modifier = Modifier.size(22.dp)) }
+        }
     }
 }
 

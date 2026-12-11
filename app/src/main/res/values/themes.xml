@@ -8,4 +8,16 @@
     <style name="Theme.ConnectUs.Call" parent="Theme.ConnectUs">
         <item name="android:windowBackground">@color/brand_dark</item>
     </style>
+
+    <!-- The emoji picker (the reaction bar's + button, Settings › Reactions) is a classic View, so it takes
+         its colors from a theme rather than the palette. The sheet picks one of these to match light or dark;
+         the accent is plain ink so it sits well with every palette. -->
+    <style name="EmojiPicker.Light" parent="Theme.AppCompat.Light.NoActionBar">
+        <item name="colorAccent">#1C2033</item>
+        <item name="android:colorAccent">#1C2033</item>
+    </style>
+    <style name="EmojiPicker.Dark" parent="Theme.AppCompat.NoActionBar">
+        <item name="colorAccent">#F1F2F9</item>
+        <item name="android:colorAccent">#F1F2F9</item>
+    </style>
 </resources>

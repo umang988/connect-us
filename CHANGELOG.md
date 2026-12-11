@@ -33,7 +33,17 @@ computer whose debug key signed the copies already installed.
 
 ## [Unreleased]
 
+### Added
+- Swipe a message to the right to reply to it. A reply arrow appears as you swipe. When you've gone far enough your phone gives a little tick, and letting go starts your reply with the keyboard open.
+- Swipe a message to the left to delete it. You're asked first: Delete for me, or, for your own messages, Delete for everyone.
+- Double-tap a message to react with ❤️. A heart pops up over it. Double-tap again to take the heart back.
+- Tap the reaction under a message to open the reactions and change yours: pick another, tap yours again to take it back, or tap + for any emoji.
+- React with any emoji. Tap + on the reaction bar to choose from every emoji, sorted into categories, with the ones you've used recently first.
+- Edit your messages. Hold one of your messages and tap Edit to fix a typo or change what you said, including a photo's or video's caption. The new text replaces the old one on both phones, marked "edited". Your partner needs this version of the app to see the change.
+- Choose your own quick reactions. In Settings › Reactions, tap one to swap or remove it, or tap + to add more (up to 8). You can also hold a reaction on the bar to swap it for another emoji.
+
 ### Changed
+- Holding a message now shows the reactions right next to it, with Copy and Edit on the other side, instead of at the far end of a menu. Reply and Delete have moved to the swipes. With TalkBack, they're in the message's actions. The message you're holding is lit up so you can see which one it is. Holding the quoted part of a reply now opens this too, instead of jumping to the original message.
 - Settings: App updates and How it works now sit together under About, each as one short line. The update row just says whether you're up to date or an update is available, and tapping it still checks, downloads or installs. Tap the ⓘ for the details and what's new. Tap How it works to open or close the explanation.
 
 ## [1.1.0] - 2026-12-11

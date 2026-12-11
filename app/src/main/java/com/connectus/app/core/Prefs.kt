@@ -113,6 +113,14 @@ class Prefs(context: Context) {
         get() = sp.getString("palette", null)
         set(v) = edit { putString("palette", v) }
 
+    /** The emojis on the bar that opens when you hold a message (see [QuickReactions]). */
+    var quickReactions: List<String>
+        get() = QuickReactions.decode(sp.getString("quick_reactions", null))
+        set(v) = edit {
+            // Storing nothing for the default set lets a later default reach phones that never changed it.
+            if (v == QuickReactions.Default) remove("quick_reactions") else putString("quick_reactions", QuickReactions.encode(v))
+        }
+
     var batteryBannerDismissed: Boolean
         get() = sp.getBoolean("battery_banner_dismissed", false)
         set(v) = edit { putBoolean("battery_banner_dismissed", v) }
