@@ -7,7 +7,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.media.ExifInterface
 import android.net.Uri
-import android.os.PowerManager
+import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -67,11 +67,13 @@ import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PhoneInTalk
 import androidx.compose.material.icons.filled.Router
 import androidx.compose.material.icons.filled.Screenshot
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.SdStorage
 import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.outlined.Info
@@ -130,6 +132,8 @@ import com.connectus.app.ui.chat.QuickReactionSheet
 import com.connectus.app.ui.common.AppBar
 import com.connectus.app.ui.common.Avatar
 import com.connectus.app.ui.common.IconTile
+import com.connectus.app.ui.common.PhoneAccess
+import com.connectus.app.ui.common.Reminder
 import com.connectus.app.ui.common.toast
 import com.connectus.app.ui.theme.ChatColors
 import com.connectus.app.ui.theme.LocalChatColors
@@ -170,9 +174,10 @@ fun SettingsScreen(onBack: () -> Unit) {
 
     val partnerName = remember(version) { prefs.partnerDisplayName }
     val photo = remember(version) { prefs.partnerPhotoPath }
-    val batteryOk = remember(resumeTick) {
-        ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)
-    }
+    val backgroundOk = remember(resumeTick) { PhoneAccess.background(ctx) }
+    val notificationsOk = remember(resumeTick) { PhoneAccess.notifications(ctx) }
+    val fullScreenOk = remember(resumeTick) { PhoneAccess.fullScreenAlerts(ctx) }
+    val hiddenReminders = remember(version) { prefs.hiddenReminders.mapNotNull(Reminder::of).sorted() }
     var storage by remember { mutableStateOf("…") }
     androidx.compose.runtime.LaunchedEffect(version) {
         storage = withContext(Dispatchers.IO) {
@@ -349,19 +354,30 @@ fun SettingsScreen(onBack: () -> Unit) {
             Group {
                 Item(
                     Icons.Default.BatteryChargingFull, "Background activity",
-                    if (batteryOk) "Allowed: calls ring even when the app is closed" else "Restricted: tap to allow, so calls can reach you",
-                ) {
-                    runCatching {
-                        if (!batteryOk) ctx.startActivity(
-                            Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${ctx.packageName}"))
-                        ) else ctx.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-                    }
-                }
+                    if (backgroundOk) "Allowed: calls ring even when the app is closed" else "Restricted: tap to allow, so calls can reach you",
+                ) { PhoneAccess.openBackground(ctx) }
                 RowDivider()
-                Item(Icons.Default.Notifications, "Notifications", "Sounds, pop-ups and call alerts") {
-                    ctx.startActivity(
-                        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)
-                    )
+                Item(
+                    Icons.Default.Notifications, "Notifications",
+                    if (notificationsOk) "On: sounds, pop-ups and call alerts" else "Off: tap to turn on, so you don't miss messages or calls",
+                ) { PhoneAccess.openNotifications(ctx) }
+                if (Build.VERSION.SDK_INT >= 34) {
+                    RowDivider()
+                    Item(
+                        Icons.Default.PhoneInTalk, "Full-screen call alerts",
+                        if (fullScreenOk) "Allowed: incoming calls ring like a phone call"
+                        else "Not allowed: tap to allow, so incoming calls fill the screen",
+                    ) { PhoneAccess.openFullScreenAlerts(ctx) }
+                }
+                if (hiddenReminders.isNotEmpty()) {
+                    RowDivider()
+                    Item(
+                        Icons.Default.Visibility, "Hidden chat reminders",
+                        hiddenReminders.joinToString { it.label } + " · tap to show them in the chat again",
+                    ) {
+                        prefs.hiddenReminders = emptySet()
+                        ctx.toast("Reminders will show in the chat again when something needs allowing")
+                    }
                 }
                 RowDivider()
                 Item(

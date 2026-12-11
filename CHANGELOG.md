@@ -35,6 +35,10 @@ computer whose debug key signed the copies already installed.
 
 ### Added
 - Pick light or dark in Settings › Colors. System, the default, still follows your phone.
+- Settings › Reliability now says whether notifications and full-screen call alerts are on, like Background activity already did. Tap one to change it. Full-screen call alerts only appear on Android 14 and later.
+
+### Changed
+- You can now close any of the cards at the top of the chat that ask you to turn on notifications, full-screen call alerts, background activity or a TURN relay. Swipe the card away or tap ✕. A closed card stays hidden, and you can still change these in Settings. To see the cards again, tap Hidden chat reminders in Settings › Reliability.
 
 ## [1.2.0] - 2026-12-11
 

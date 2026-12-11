@@ -126,9 +126,18 @@ class Prefs(context: Context) {
             if (v == QuickReactions.Default) remove("quick_reactions") else putString("quick_reactions", QuickReactions.encode(v))
         }
 
-    var batteryBannerDismissed: Boolean
-        get() = sp.getBoolean("battery_banner_dismissed", false)
-        set(v) = edit { putBoolean("battery_banner_dismissed", v) }
+    /**
+     * Chat reminders closed with ✕ or a swipe (ids from ui.common.Reminder). They stay hidden until
+     * Settings › Reliability shows them again.
+     */
+    var hiddenReminders: Set<String>
+        get() = sp.getStringSet("hidden_reminders", null).orEmpty() +
+            // Versions up to 1.2 could close only the background-activity card, and kept that here.
+            (if (sp.getBoolean("battery_banner_dismissed", false)) setOf("battery") else emptySet())
+        set(v) = edit {
+            putStringSet("hidden_reminders", v.toSet())
+            remove("battery_banner_dismissed")
+        }
 
     /** Forget the pairing and every setting except this phone's random device id. */
     fun wipe() {

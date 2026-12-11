@@ -1,7 +1,6 @@
 package com.connectus.app.ui.chat
 
 import android.Manifest
-import android.app.NotificationManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -9,15 +8,18 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
-import android.os.PowerManager
-import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -63,6 +65,8 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -76,8 +80,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
@@ -105,6 +112,8 @@ import com.connectus.app.ui.common.AppMenuDivider
 import com.connectus.app.ui.common.AppMenuItem
 import com.connectus.app.ui.common.Avatar
 import com.connectus.app.ui.common.IconTile
+import com.connectus.app.ui.common.PhoneAccess
+import com.connectus.app.ui.common.Reminder
 import com.connectus.app.ui.common.Time
 import com.connectus.app.ui.common.toast
 import com.connectus.app.ui.theme.LocalChatColors
@@ -113,6 +122,8 @@ import com.connectus.app.ui.theme.page
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
+import kotlin.math.abs
+import kotlin.math.sign
 
 private sealed interface Item {
     val key: String
@@ -377,17 +388,18 @@ fun ChatScreen(onOpenSettings: () -> Unit, onOpenImage: (String) -> Unit) {
         }
     }
 
-    // ---- reliability banners ----
-    val pm = ctx.getSystemService(PowerManager::class.java)
-    val batteryOk = remember(resumeTick, version) {
-        prefs.batteryBannerDismissed || pm.isIgnoringBatteryOptimizations(ctx.packageName)
-    }
-    val fullScreenOk = remember(resumeTick) {
-        Build.VERSION.SDK_INT < 34 || ctx.getSystemService(NotificationManager::class.java).canUseFullScreenIntent()
-    }
-    val notificationsOk = remember(resumeTick) {
-        Build.VERSION.SDK_INT < 33 || ctx.granted(Manifest.permission.POST_NOTIFICATIONS)
-    }
+    // ---- reminders: what the phone doesn't allow yet. A closed card stays hidden; Settings shows them all. ----
+    val hiddenReminders = remember(version) { prefs.hiddenReminders }
+    val notificationsOk = remember(resumeTick) { PhoneAccess.notifications(ctx) }
+    val fullScreenOk = remember(resumeTick) { PhoneAccess.fullScreenAlerts(ctx) }
+    val backgroundOk = remember(resumeTick) { PhoneAccess.background(ctx) }
+    val relayNeeded = failures >= 3 && !Graph.rtc.hasTurn && sig == Signaling.State.CONNECTED && lastSeen > 0
+    val reminder = listOfNotNull(
+        Reminder.Notifications.takeUnless { notificationsOk },
+        Reminder.FullScreen.takeUnless { fullScreenOk },
+        Reminder.Background.takeUnless { backgroundOk },
+        Reminder.Relay.takeIf { relayNeeded },
+    ).firstOrNull { it.id !in hiddenReminders }
 
     val currentItems by rememberUpdatedState(items)
     val callRef = rememberUpdatedState<(Boolean) -> Unit> { video -> call(video) }
@@ -501,34 +513,13 @@ fun ChatScreen(onOpenSettings: () -> Unit, onOpenImage: (String) -> Unit) {
                 Icons.Default.LinkOff, "$partnerName removed this connection on their phone.", "Pair again",
             ) { confirmRepair = true }
 
-            !notificationsOk -> Banner(Icons.Default.Notifications, "Turn on notifications so you never miss a message or call.", "Turn on") {
-                ctx.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName))
-            }
-
-            !fullScreenOk -> Banner(Icons.Default.PhoneInTalk, "Allow full-screen alerts so incoming calls ring like a phone call.", "Allow") {
-                runCatching {
-                    ctx.startActivity(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:${ctx.packageName}")))
+            // Keyed so the next reminder starts with a fresh swipe after one is closed.
+            reminder != null -> key(reminder) {
+                ReminderBanner(reminder, partnerName, onOpenSettings) {
+                    prefs.hiddenReminders = prefs.hiddenReminders + reminder.id
+                    ctx.toast("Hidden. You can change this anytime in Settings › ${reminder.settingsSection}")
                 }
             }
-
-            !batteryOk -> Banner(
-                Icons.Default.BatteryAlert,
-                "Let Connect Us run in the background so calls reach you even when the app is closed.",
-                "Allow",
-                onClose = { prefs.batteryBannerDismissed = true },
-            ) {
-                runCatching {
-                    ctx.startActivity(
-                        Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${ctx.packageName}"))
-                    )
-                }
-            }
-
-            failures >= 3 && !Graph.rtc.hasTurn && sig == Signaling.State.CONNECTED && lastSeen > 0 -> Banner(
-                Icons.Default.Router,
-                "Can't open a direct connection to $partnerName right now. Some mobile networks block direct links; adding a TURN relay in Settings fixes this.",
-                "Settings",
-            ) { onOpenSettings() }
         }
 
         // ---- messages ----
@@ -683,6 +674,43 @@ private fun buildItems(messages: List<MessageEntity>): List<Item> {
     return out
 }
 
+/** A card asking for something the phone doesn't allow yet. [onHide] runs when it is swiped away or closed with ✕. */
+@Composable
+private fun ReminderBanner(r: Reminder, partnerName: String, onOpenSettings: () -> Unit, onHide: () -> Unit) {
+    val ctx = LocalContext.current
+    val (icon, text, action) = when (r) {
+        Reminder.Notifications -> Triple(
+            Icons.Default.Notifications, "Turn on notifications so you never miss a message or call.", "Turn on",
+        )
+        Reminder.FullScreen -> Triple(
+            Icons.Default.PhoneInTalk, "Allow full-screen alerts so incoming calls ring like a phone call.", "Allow",
+        )
+        Reminder.Background -> Triple(
+            Icons.Default.BatteryAlert,
+            "Let Connect Us run in the background so calls reach you even when the app is closed.",
+            "Allow",
+        )
+        Reminder.Relay -> Triple(
+            Icons.Default.Router,
+            "Can't open a direct connection to $partnerName right now. Some mobile networks block direct links; adding a TURN relay in Settings fixes this.",
+            "Settings",
+        )
+    }
+    Banner(icon, text, action, onClose = onHide) {
+        when (r) {
+            Reminder.Notifications -> PhoneAccess.openNotifications(ctx)
+            Reminder.FullScreen -> PhoneAccess.openFullScreenAlerts(ctx)
+            Reminder.Background -> PhoneAccess.openBackground(ctx)
+            Reminder.Relay -> onOpenSettings()
+        }
+    }
+}
+
+/** Pull a closable banner this far sideways (as a share of its width), or fling it, to send it away. */
+private const val SwipeAwayAt = 0.4f
+private val FlingAway = 600.dp
+
+/** A banner with [onClose] can also be swiped away either way; a short pull springs back. */
 @Composable
 private fun Banner(
     icon: ImageVector,
@@ -692,9 +720,36 @@ private fun Banner(
     onAction: () -> Unit,
 ) {
     val c = LocalChatColors.current
+    val density = LocalDensity.current
+    var offset by remember { mutableFloatStateOf(0f) }
+    var width by remember { mutableIntStateOf(0) }
+    val close by rememberUpdatedState(onClose)
+    val drag = rememberDraggableState { offset += it }
     Row(
         Modifier
             .fillMaxWidth()
+            .then(
+                if (onClose == null) Modifier
+                else Modifier
+                    .onSizeChanged { width = it.width }
+                    .graphicsLayer {
+                        translationX = offset
+                        alpha = if (width > 0) 1f - (abs(offset) / width).coerceAtMost(1f) else 1f
+                    }
+                    .draggable(
+                        drag,
+                        Orientation.Horizontal,
+                        onDragStopped = { velocity ->
+                            val flung = abs(velocity) > with(density) { FlingAway.toPx() } && sign(velocity) == sign(offset)
+                            if (width > 0 && (abs(offset) > width * SwipeAwayAt || flung)) {
+                                animate(offset, sign(offset) * width, animationSpec = tween(160)) { v, _ -> offset = v }
+                                close?.invoke()
+                            } else {
+                                animate(offset, 0f, velocity) { v, _ -> offset = v }
+                            }
+                        },
+                    )
+            )
             .padding(start = 10.dp, end = 10.dp, top = 10.dp)
             .card(c, RoundedCornerShape(16.dp))
             .clickable(onClick = onAction)
