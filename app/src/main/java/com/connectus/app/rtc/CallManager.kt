@@ -110,6 +110,8 @@ class CallManager(
     private var capturer: CameraVideoCapturer? = null
     private var surfaceHelper: SurfaceTextureHelper? = null
     private var videoSender: RtpSender? = null
+    private var enumerator: CameraEnumerator? = null
+    private var switchingCamera = false
     private var captureW = 1280
     private var captureH = 720
     private var captureFps = 30
@@ -245,15 +247,31 @@ class CallManager(
         }
     }
 
+    /**
+     * Flip straight to the main camera on the other side. The no-argument WebRTC switch steps
+     * through every camera the phone lists, so on phones with extra back lenses (wide, macro…)
+     * "front → back" lands on a secondary lens and needs more taps to come back to the front.
+     */
     fun switchCamera() {
         scope.launch {
-            capturer?.switchCamera(object : CameraVideoCapturer.CameraSwitchHandler {
+            val cap = capturer ?: return@launch
+            if (switchingCamera || !_ui.value.cameraOn) return@launch
+            val target = mainCamera(cameraEnumerator(), front = !_ui.value.frontCamera) ?: return@launch
+            switchingCamera = true
+            cap.switchCamera(object : CameraVideoCapturer.CameraSwitchHandler {
                 override fun onCameraSwitchDone(isFrontCamera: Boolean) {
-                    scope.launch { update { copy(frontCamera = isFrontCamera) } }
+                    scope.launch {
+                        if (capturer !== cap) return@launch
+                        switchingCamera = false
+                        update { copy(frontCamera = isFrontCamera) }
+                    }
                 }
 
-                override fun onCameraSwitchError(errorDescription: String?) = Unit
-            })
+                override fun onCameraSwitchError(errorDescription: String?) {
+                    Log.w(TAG, "camera switch failed: $errorDescription")
+                    scope.launch { if (capturer === cap) switchingCamera = false }
+                }
+            }, target)
         }
     }
 
@@ -511,11 +529,17 @@ class CallManager(
         if (video && videoTrack == null) startCamera(front = true)
     }
 
+    private fun cameraEnumerator(): CameraEnumerator =
+        enumerator ?: (if (Camera2Enumerator.isSupported(ctx)) Camera2Enumerator(ctx) else Camera1Enumerator(true))
+            .also { enumerator = it }
+
+    /** The phone's main camera facing that way: it is listed before any extra lenses on the same side. */
+    private fun mainCamera(e: CameraEnumerator, front: Boolean): String? =
+        e.deviceNames.firstOrNull { if (front) e.isFrontFacing(it) else e.isBackFacing(it) }
+
     private fun startCamera(front: Boolean) {
-        val enumerator: CameraEnumerator =
-            if (Camera2Enumerator.isSupported(ctx)) Camera2Enumerator(ctx) else Camera1Enumerator(true)
-        val names = enumerator.deviceNames
-        val name = names.firstOrNull { enumerator.isFrontFacing(it) == front } ?: names.firstOrNull() ?: return
+        val enumerator = cameraEnumerator()
+        val name = mainCamera(enumerator, front) ?: enumerator.deviceNames.firstOrNull() ?: return
         val cap = enumerator.createCapturer(name, null) ?: return
         pickFormat(enumerator, name)
         val helper = SurfaceTextureHelper.create("cu-capture", rtc.eglBase.eglBaseContext)
@@ -641,6 +665,7 @@ class CallManager(
         capturer = null
         surfaceHelper = null
         videoSender = null
+        switchingCamera = false
         remoteDescSet = false
         pendingIce.clear()
     }

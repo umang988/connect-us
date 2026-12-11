@@ -12,25 +12,37 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.DeleteForever
@@ -46,9 +58,11 @@ import androidx.compose.material.icons.filled.Router
 import androidx.compose.material.icons.filled.Screenshot
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.SdStorage
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -69,12 +83,19 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -86,14 +107,31 @@ import com.connectus.app.Graph
 import com.connectus.app.chat.MediaInfo
 import com.connectus.app.core.AppForeground
 import com.connectus.app.core.Crypto
+import com.connectus.app.ui.common.AppBar
 import com.connectus.app.ui.common.Avatar
+import com.connectus.app.ui.common.IconTile
 import com.connectus.app.ui.common.toast
+import com.connectus.app.ui.theme.ChatColors
 import com.connectus.app.ui.theme.LocalChatColors
+import com.connectus.app.ui.theme.Lift
+import com.connectus.app.ui.theme.Palette
+import com.connectus.app.ui.theme.accentFill
+import com.connectus.app.ui.theme.card
+import com.connectus.app.ui.theme.chatColors
+import com.connectus.app.ui.theme.fill
+import com.connectus.app.ui.theme.lifted
+import com.connectus.app.ui.theme.page
+import com.connectus.app.update.Release
+import com.connectus.app.update.UpdateState
+import com.connectus.app.update.isMajorUpgrade
+import com.connectus.app.update.readableNotes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.Locale
 import kotlin.math.max
+import kotlin.math.roundToInt
 
 private enum class Dialog { MyName, PartnerName, Quality, Turn, Safety, Clear, Unpair }
 
@@ -130,63 +168,88 @@ fun SettingsScreen(onBack: () -> Unit) {
         }
     }
 
-    Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize()) {
-            Surface(color = c.topBar, shadowElevation = 2.dp) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .statusBarsPadding()
-                        .height(60.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = c.onTopBar) }
-                    Text("Settings", color = c.onTopBar, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-                }
-            }
+    val changePhoto = { pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .page(c)
+    ) {
+        AppBar {
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = c.text) }
+            Text("Settings", color = c.text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+        }
+        Column(
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+        ) {
+            // ---- partner card ----
             Column(
                 Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .navigationBarsPadding()
+                    .fillMaxWidth()
+                    .padding(top = 24.dp, bottom = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                // ---- partner card ----
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Box {
-                        Avatar(partnerName, photo, 112.dp, Modifier.clickable {
-                            pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                        })
-                        Surface(
-                            color = c.accent, shape = CircleShape,
-                            modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .size(34.dp),
-                            onClick = { pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.Default.CameraAlt, "Change photo", tint = Color.White, modifier = Modifier.size(18.dp))
-                            }
-                        }
-                    }
-                    Spacer(Modifier.height(12.dp))
-                    Text(partnerName, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        "Paired · end-to-end encrypted · direct",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp,
+                Box {
+                    Avatar(
+                        partnerName, photo, 104.dp,
+                        Modifier
+                            .lifted(c.cardLift, CircleShape)
+                            .clip(CircleShape)
+                            .clickable(onClickLabel = "Change photo", onClick = changePhoto),
                     )
+                    Box(
+                        Modifier
+                            .align(Alignment.BottomEnd)
+                            .offset(x = 6.dp, y = 6.dp)
+                            .size(44.dp)
+                            .accentFill(c, CircleShape)
+                            .border(4.dp, c.wall, CircleShape)
+                            .clickable(role = Role.Button, onClick = changePhoto),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Default.CameraAlt, "Change photo", tint = c.onAccent, modifier = Modifier.size(18.dp))
+                    }
                 }
-                HorizontalDivider()
+                Spacer(Modifier.height(14.dp))
+                Text(partnerName, color = c.text, fontSize = 24.sp, fontWeight = FontWeight.Medium)
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    Modifier
+                        .background(c.chip, RoundedCornerShape(14.dp))
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Default.Lock, null, tint = c.onChip, modifier = Modifier.size(13.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Paired · end-to-end encrypted · direct", color = c.onChip, fontSize = 13.sp)
+                }
+            }
 
-                Section("Profile")
+            Section("Profile")
+            Group {
                 Item(Icons.Default.Person, "Your name", prefs.myName.ifBlank { "Not set" }) { dialog = Dialog.MyName }
+                RowDivider()
                 Item(Icons.Default.Favorite, "Partner's name", "$partnerName · only shown on this phone") { dialog = Dialog.PartnerName }
+            }
 
-                Section("Privacy & security")
+            Section("Colors")
+            Group {
+                PalettePicker(
+                    current = remember(version) { Palette.of(prefs.paletteId) },
+                    onPick = { prefs.paletteId = it.id },
+                )
+                Text(
+                    "Light or dark follows your phone's setting.",
+                    color = c.textSecondary, fontSize = 13.sp, lineHeight = 18.sp,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
+                )
+            }
+
+            Section("Privacy & security")
+            Group {
                 Toggle(
                     Icons.Default.Fingerprint, "App lock", "Ask for fingerprint, face or screen lock to open",
                     remember(version) { prefs.appLock },
@@ -194,14 +257,17 @@ fun SettingsScreen(onBack: () -> Unit) {
                     if (on) AppForeground.unlock()
                     prefs.appLock = on
                 }
+                RowDivider()
                 Toggle(
                     Icons.Default.Screenshot, "Block screenshots", "Also hides the chat in the recent apps screen",
                     remember(version) { prefs.blockScreenshots },
                 ) { prefs.blockScreenshots = it }
+                RowDivider()
                 Toggle(
                     Icons.Default.VisibilityOff, "Hide message text in notifications", "Shows \"New message\" instead",
                     remember(version) { prefs.hideNotificationContent },
                 ) { prefs.hideNotificationContent = it }
+                RowDivider()
                 val serviceHidden = remember(resumeTick) { Graph.notifier.isServiceNotificationHidden() }
                 Toggle(
                     Icons.Default.NotificationsOff, "Hide the always-on notification",
@@ -217,11 +283,14 @@ fun SettingsScreen(onBack: () -> Unit) {
                             )
                         }
                 }
+                RowDivider()
                 Item(Icons.Default.Security, "Security code", "Compare with your partner's phone to confirm no one is in between") {
                     dialog = Dialog.Safety
                 }
+            }
 
-                Section("Calls")
+            Section("Calls")
+            Group {
                 Item(
                     Icons.Default.HighQuality, "Video quality",
                     when (remember(version) { prefs.videoQuality }) {
@@ -230,10 +299,12 @@ fun SettingsScreen(onBack: () -> Unit) {
                         else -> "Data saver 480p"
                     },
                 ) { dialog = Dialog.Quality }
+                RowDivider()
                 Item(
                     Icons.Default.Router, "TURN relay",
                     remember(version) { prefs.turnUrl }.ifBlank { "Not set: only needed if calls can't connect on some networks" },
                 ) { dialog = Dialog.Turn }
+                RowDivider()
                 Toggle(
                     Icons.Default.Wifi, "Relay-only calls",
                     if (remember(version) { prefs.turnUrl.isNotBlank() }) "Route calls through your TURN relay to hide your IP address"
@@ -241,8 +312,10 @@ fun SettingsScreen(onBack: () -> Unit) {
                     remember(version) { prefs.relayOnly },
                     enabled = remember(version) { prefs.turnUrl.isNotBlank() },
                 ) { prefs.relayOnly = it }
+            }
 
-                Section("Reliability")
+            Section("Reliability")
+            Group {
                 Item(
                     Icons.Default.BatteryChargingFull, "Background activity",
                     if (batteryOk) "Allowed: calls ring even when the app is closed" else "Restricted: tap to allow, so calls can reach you",
@@ -253,28 +326,45 @@ fun SettingsScreen(onBack: () -> Unit) {
                         ) else ctx.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
                     }
                 }
+                RowDivider()
                 Item(Icons.Default.Notifications, "Notifications", "Sounds, pop-ups and call alerts") {
                     ctx.startActivity(
                         Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)
                     )
                 }
+                RowDivider()
                 Item(
                     Icons.Default.NotificationsOff, "Doorbell server", prefs.brokerUrl.removePrefix("ssl://") +
                         " · only carries encrypted \"knock\" messages, never chats or calls",
-                ) {}
+                    onClick = null,
+                )
+            }
 
-                Section("Storage")
-                Item(Icons.Default.SdStorage, "Media on this phone", storage) {}
+            Section("Storage")
+            Group {
+                Item(Icons.Default.SdStorage, "Media on this phone", storage, onClick = null)
+                RowDivider()
                 Item(Icons.Default.DeleteSweep, "Clear chat", "Delete all messages and files from this phone") { dialog = Dialog.Clear }
+                RowDivider()
                 Item(
                     Icons.Default.DeleteForever, "Unpair and erase everything",
                     "Removes the connection, keys, messages and files", danger = true,
                 ) { dialog = Dialog.Unpair }
+            }
 
-                Section("How it works")
-                Row(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
-                    Icon(Icons.Default.Info, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(16.dp))
+            if (BuildConfig.SELF_UPDATE) {
+                val updates = Graph.updates
+                androidx.compose.runtime.LaunchedEffect(Unit) { updates.refresh() }
+                val update by updates.state.collectAsStateWithLifecycle()
+                Section("App updates")
+                Group { UpdateRow(update, onClick = updates::onTap) }
+            }
+
+            Section("How it works")
+            Group {
+                Row(Modifier.padding(16.dp)) {
+                    IconTile(Icons.Default.Info)
+                    Spacer(Modifier.width(14.dp))
                     Text(
                         "Your phones talk to each other directly using WebRTC. Messages, photos, voice notes and calls are " +
                             "encrypted on your phone and decrypted only on your partner's phone (DTLS / SRTP).\n\n" +
@@ -282,12 +372,14 @@ fun SettingsScreen(onBack: () -> Unit) {
                             "relay (the doorbell server). It can't read them and keeps nothing.\n\n" +
                             "Because nothing is stored on a server, messages sent while your partner is offline wait on " +
                             "your phone (clock icon) and are delivered the moment both phones are online.\n\n" +
+                            (if (BuildConfig.SELF_UPDATE) "App updates asks GitHub for the newest version of the app and " +
+                                "downloads it from there. Nothing about you or your chats is sent.\n\n" else "") +
                             "Version ${BuildConfig.VERSION_NAME}",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, lineHeight = 19.sp,
+                        color = c.textSecondary, fontSize = 13.sp, lineHeight = 19.sp,
                     )
                 }
-                Spacer(Modifier.height(32.dp))
             }
+            Spacer(Modifier.height(32.dp))
         }
     }
 
@@ -319,57 +411,246 @@ fun SettingsScreen(onBack: () -> Unit) {
 private fun Section(title: String) {
     Text(
         title,
-        color = LocalChatColors.current.accent,
+        color = LocalChatColors.current.primary,
         fontSize = 14.sp,
         fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 6.dp),
+        modifier = Modifier
+            .semantics { heading() }
+            .padding(start = 28.dp, end = 28.dp, top = 24.dp, bottom = 8.dp),
+    )
+}
+
+/** One rounded card holding a section's rows. */
+@Composable
+private fun Group(content: @Composable ColumnScope.() -> Unit) {
+    val c = LocalChatColors.current
+    Column(
+        Modifier
+            .padding(horizontal = 16.dp)
+            .fillMaxWidth()
+            .card(c, RoundedCornerShape(20.dp)),
+        content = content,
     )
 }
 
 @Composable
-private fun Item(icon: ImageVector, title: String, subtitle: String, danger: Boolean = false, onClick: () -> Unit) {
-    val tint = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+private fun RowDivider() {
+    Box(
+        Modifier
+            .padding(start = 66.dp)
+            .fillMaxWidth()
+            .height(1.dp)
+            .background(LocalChatColors.current.line)
+    )
+}
+
+@Composable
+private fun Item(icon: ImageVector, title: String, subtitle: String, danger: Boolean = false, onClick: (() -> Unit)?) {
+    val c = LocalChatColors.current
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 12.dp),
+            .heightIn(min = 64.dp)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, null, tint = tint, modifier = Modifier.size(22.dp))
-        Spacer(Modifier.width(20.dp))
+        if (danger) IconTile(icon, fill = SolidColor(c.danger.copy(alpha = 0.16f)), tint = c.danger)
+        else IconTile(icon)
+        Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, fontSize = 16.sp, color = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
-            Text(subtitle, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 17.sp)
+            Text(
+                title, fontSize = 16.sp, lineHeight = 22.sp,
+                color = if (danger) c.danger else c.text,
+                fontWeight = if (danger) FontWeight.Medium else FontWeight.Normal,
+            )
+            Text(subtitle, fontSize = 13.5.sp, color = c.textSecondary, lineHeight = 19.sp)
+        }
+        if (onClick != null) {
+            Spacer(Modifier.width(8.dp))
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = c.textSecondary, modifier = Modifier.size(20.dp))
         }
     }
 }
+
+/** Looking for a new version, and fetching it: the row reads as the next thing a tap will do. */
+@Composable
+private fun UpdateRow(state: UpdateState, onClick: () -> Unit) {
+    val c = LocalChatColors.current
+    val current = BuildConfig.VERSION_NAME
+    val (title, detail) = when (state) {
+        UpdateState.Checking -> "Checking for updates" to "Looking on GitHub for a newer version…"
+        UpdateState.UpToDate -> "Check for updates" to "You have the latest version, $current."
+        is UpdateState.Available -> {
+            val size = megabytes(state.release)?.let { " ($it)" }.orEmpty()
+            val both = if (isMajorUpgrade(state.release.version, current)) {
+                " Your partner needs this version too, or your phones can't talk."
+            } else ""
+            "Update now" to "Version ${state.release.version} is ready$size. You have $current. " +
+                "Your chats and pairing stay as they are.$both"
+        }
+        is UpdateState.Downloading -> {
+            val done = state.progress?.let { "${(it * 100).roundToInt()}%" } ?: "Starting"
+            "Downloading ${state.release.version}" to done + megabytes(state.release)?.let { " of $it" }.orEmpty()
+        }
+        is UpdateState.Downloaded ->
+            "Install ${state.release.version}" to "Tap Update on the screen Android shows. If it closed, tap here."
+        is UpdateState.Failed -> (if (state.release != null) "Update now" else "Check for updates") to state.message
+    }
+    val working = state is UpdateState.Checking || state is UpdateState.Downloading
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 64.dp)
+            .clickable(enabled = !working, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconTile(Icons.Default.SystemUpdate)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                title, fontSize = 16.sp, lineHeight = 22.sp, color = c.text,
+                fontWeight = if (state is UpdateState.Available) FontWeight.SemiBold else FontWeight.Normal,
+            )
+            Text(
+                detail, fontSize = 13.5.sp, lineHeight = 19.sp,
+                color = if (state is UpdateState.Failed) c.danger else c.textSecondary,
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
+            if (working) CircularProgressIndicator(Modifier.size(18.dp), color = c.primary, strokeWidth = 2.dp)
+            else Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = c.textSecondary, modifier = Modifier.size(20.dp))
+        }
+    }
+    if (state is UpdateState.Available && state.release.notes.isNotBlank()) {
+        Column(Modifier.padding(start = 66.dp, end = 16.dp, bottom = 14.dp)) {
+            Text("What's new", color = c.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(2.dp))
+            Text(
+                readableNotes(state.release.notes),
+                color = c.textSecondary, fontSize = 13.sp, lineHeight = 18.sp,
+                maxLines = 12, overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/** "1.6 MB", or null when GitHub did not give the size. */
+private fun megabytes(release: Release): String? =
+    release.apkSize.takeIf { it > 0 }?.let { String.format(Locale.ROOT, "%.1f MB", it / 1_048_576.0) }
 
 @Composable
 private fun Toggle(
     icon: ImageVector, title: String, subtitle: String, checked: Boolean,
     enabled: Boolean = true, onChange: (Boolean) -> Unit,
 ) {
+    val c = LocalChatColors.current
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable(enabled = enabled) { onChange(!checked) }
-            .padding(horizontal = 20.dp, vertical = 10.dp),
+            .heightIn(min = 64.dp)
+            .alpha(if (enabled) 1f else 0.5f)
+            .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
-        Spacer(Modifier.width(20.dp))
+        IconTile(icon)
+        Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, fontSize = 16.sp)
-            Text(subtitle, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 17.sp)
+            Text(title, fontSize = 16.sp, lineHeight = 22.sp, color = c.text)
+            Text(subtitle, fontSize = 13.5.sp, color = c.textSecondary, lineHeight = 19.sp)
         }
         Spacer(Modifier.width(8.dp))
-        Switch(
-            checked = checked, onCheckedChange = onChange, enabled = enabled,
-            colors = SwitchDefaults.colors(checkedTrackColor = LocalChatColors.current.accent),
+        Switch(checked = checked, onCheckedChange = null, enabled = enabled)
+    }
+}
+
+/** A row of small chat previews, one per palette, drawn in each palette's own colors. */
+@Composable
+private fun PalettePicker(current: Palette, onPick: (Palette) -> Unit) {
+    val dark = LocalChatColors.current.isDark
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .selectableGroup()
+            .padding(horizontal = 12.dp, vertical = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Palette.entries.forEach { p ->
+            PaletteTile(p.label, chatColors(p, dark), selected = p == current) { onPick(p) }
+        }
+    }
+}
+
+@Composable
+private fun PaletteTile(label: String, p: ChatColors, selected: Boolean, onClick: () -> Unit) {
+    val c = LocalChatColors.current
+    Column(
+        Modifier
+            .width(80.dp)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            Modifier
+                .size(width = 80.dp, height = 108.dp)
+                .border(2.dp, if (selected) c.primary else Color.Transparent, RoundedCornerShape(20.dp))
+                .padding(4.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .page(p)
+                .border(1.dp, c.line, RoundedCornerShape(16.dp)),
+        ) {
+            // A tiny chat: their bubble, mine, theirs, then the message box and the mic button.
+            val small = if (p.depth) Lift(p.bubbleInLift?.color ?: Color.Transparent, 6.dp, 2.dp) else null
+            val glow = if (p.depth) Lift(p.accentLift?.color ?: Color.Transparent, 8.dp, 2.dp) else null
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Box(Modifier.size(38.dp, 13.dp).fill(p.bubbleIn, MiniBubbleIn, small))
+                Box(Modifier.align(Alignment.End).size(42.dp, 13.dp).fill(p.bubbleOut, MiniBubbleOut, glow))
+                Box(Modifier.size(28.dp, 13.dp).fill(p.bubbleIn, MiniBubbleIn, small))
+            }
+            Row(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(start = 6.dp, end = 6.dp, bottom = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.weight(1f).height(14.dp).fill(p.card, CircleShape, null, p.cardBorder))
+                Spacer(Modifier.width(4.dp))
+                Box(Modifier.size(16.dp).fill(p.accent, CircleShape, glow))
+            }
+            if (selected) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(4.dp)
+                        .size(18.dp)
+                        .background(c.primary, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Icons.Default.Check, null, tint = c.onPrimary, modifier = Modifier.size(13.dp)) }
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            label,
+            color = if (selected) c.text else c.textSecondary,
+            fontSize = 12.sp, lineHeight = 15.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            textAlign = TextAlign.Center, maxLines = 2,
         )
     }
 }
+
+private val MiniBubbleIn = RoundedCornerShape(topStart = 2.dp, topEnd = 7.dp, bottomEnd = 7.dp, bottomStart = 7.dp)
+private val MiniBubbleOut = RoundedCornerShape(topStart = 7.dp, topEnd = 2.dp, bottomEnd = 7.dp, bottomStart = 7.dp)
 
 @Composable
 private fun TextDialog(title: String, initial: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {

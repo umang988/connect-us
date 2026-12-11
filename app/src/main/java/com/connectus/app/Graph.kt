@@ -12,6 +12,11 @@ import com.connectus.app.rtc.CallManager
 import com.connectus.app.rtc.DataLink
 import com.connectus.app.rtc.Rtc
 import com.connectus.app.service.Notifier
+import com.connectus.app.update.AppUpdater
+import com.connectus.app.update.GitHubReleases
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 
 /** Tiny service locator: one instance of each component for the whole process. */
 object Graph {
@@ -28,6 +33,15 @@ object Graph {
     val chat by lazy { ChatRepository(app, db, link, prefs, presence, notifier) }
     val calls by lazy { CallManager(app, rtc, signaling, prefs, db, notifier) }
     val pairing by lazy { PairingManager(prefs, signaling) }
+
+    /** Settings › App updates: newer versions published on GitHub. Only used when [BuildConfig.SELF_UPDATE]. */
+    val updates by lazy {
+        AppUpdater(
+            GitHubReleases(app.cacheDir, userAgent = "ConnectUs/${BuildConfig.VERSION_NAME}"),
+            BuildConfig.VERSION_NAME,
+            CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+        )
+    }
 
     fun init(application: Application) {
         app = application

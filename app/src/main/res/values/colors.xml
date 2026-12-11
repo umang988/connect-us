@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="brand">#008069</color>
-    <color name="brand_dark">#0B141A</color>
-    <color name="launcher_bg">#00A884</color>
-    <color name="splash_bg">#FFFFFF</color>
+    <!-- Citrus glow: midnight blues and a tangerine accent. The in-app palette can be changed in Settings. -->
+    <color name="brand">#FF8A3D</color>
+    <color name="brand_dark">#161B36</color>
+    <color name="launcher_bg">#161B36</color>
+    <color name="splash_bg">#F1F2F9</color>
 </resources>

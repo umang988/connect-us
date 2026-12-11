@@ -15,6 +15,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -39,16 +40,16 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BatteryAlert
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.LinkOff
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PhoneInTalk
 import androidx.compose.material.icons.filled.Router
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -93,10 +94,17 @@ import com.connectus.app.chat.VoiceRecorder
 import com.connectus.app.data.MessageEntity
 import com.connectus.app.net.Signaling
 import com.connectus.app.ui.call.CallActivity
+import com.connectus.app.ui.common.AppBar
+import com.connectus.app.ui.common.AppMenu
+import com.connectus.app.ui.common.AppMenuDivider
+import com.connectus.app.ui.common.AppMenuItem
 import com.connectus.app.ui.common.Avatar
+import com.connectus.app.ui.common.IconTile
 import com.connectus.app.ui.common.Time
 import com.connectus.app.ui.common.toast
 import com.connectus.app.ui.theme.LocalChatColors
+import com.connectus.app.ui.theme.card
+import com.connectus.app.ui.theme.page
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
@@ -358,49 +366,57 @@ fun ChatScreen(onOpenSettings: () -> Unit, onOpenImage: (String) -> Unit) {
         else -> "tap here for settings"
     }
 
+    val partnerOnline = !partnerUnpaired && sig == Signaling.State.CONNECTED && (active || typing)
+
     Column(
         Modifier
             .fillMaxSize()
-            .background(c.background)
+            .page(c)
+            .background(rememberLoveDoodles(c.doodle))
     ) {
         // ---- top bar ----
-        Surface(color = c.topBar, shadowElevation = 2.dp) {
+        AppBar {
             Row(
                 Modifier
-                    .statusBarsPadding()
-                    .height(62.dp)
-                    .padding(start = 6.dp),
+                    .weight(1f)
+                    .clip(RoundedCornerShape(30.dp))
+                    .clickable(onClickLabel = "Open settings", onClick = onOpenSettings)
+                    .padding(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(
-                    Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(30.dp))
-                        .clickable(onClick = onOpenSettings)
-                        .padding(4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
+                Box {
                     Avatar(partnerName, partnerPhoto, 42.dp)
-                    Spacer(Modifier.width(10.dp))
-                    Column {
-                        Text(
-                            partnerName, color = c.onTopBar, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            subtitle, color = c.onTopBarSecondary, fontSize = 12.5.sp,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    if (partnerOnline) {
+                        Box(
+                            Modifier
+                                .align(Alignment.BottomEnd)
+                                .size(13.dp)
+                                .border(2.dp, c.surface, CircleShape)
+                                .padding(2.dp)
+                                .background(c.online, CircleShape)
                         )
                     }
                 }
-                IconButton(onClick = { call(video = true) }) { Icon(Icons.Default.Videocam, "Video call", tint = c.onTopBar) }
-                IconButton(onClick = { call(video = false) }) { Icon(Icons.Default.Call, "Voice call", tint = c.onTopBar) }
-                Box {
-                    IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, "More", tint = c.onTopBar) }
-                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                        DropdownMenuItem(text = { Text("Settings") }, onClick = { menuOpen = false; onOpenSettings() })
-                        DropdownMenuItem(text = { Text("Clear chat") }, onClick = { menuOpen = false; confirmClear = true })
-                    }
+                Spacer(Modifier.width(12.dp))
+                Column {
+                    Text(
+                        partnerName, color = c.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        subtitle, color = if (typing && !partnerUnpaired) c.primary else c.textSecondary, fontSize = 13.sp,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            IconButton(onClick = { call(video = true) }) { Icon(Icons.Default.Videocam, "Video call", tint = c.text) }
+            IconButton(onClick = { call(video = false) }) { Icon(Icons.Default.Call, "Voice call", tint = c.text) }
+            Box {
+                IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, "More", tint = c.text) }
+                AppMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    AppMenuItem("Settings", Icons.Default.Settings, onClick = { menuOpen = false; onOpenSettings() })
+                    AppMenuDivider()
+                    AppMenuItem("Clear chat", Icons.Default.DeleteSweep, danger = true, onClick = { menuOpen = false; confirmClear = true })
                 }
             }
         }
@@ -475,7 +491,7 @@ fun ChatScreen(onOpenSettings: () -> Unit, onOpenImage: (String) -> Unit) {
             if (showJump) {
                 SmallFloatingActionButton(
                     onClick = { scope.launch { listState.animateScrollToItem(0) } },
-                    containerColor = c.inputBg,
+                    containerColor = c.surface,
                     contentColor = c.textSecondary,
                     shape = CircleShape,
                     modifier = Modifier
@@ -587,22 +603,22 @@ private fun Banner(
     onAction: () -> Unit,
 ) {
     val c = LocalChatColors.current
-    Surface(color = c.systemBubble) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clickable(onClick = onAction)
-                .padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(icon, null, tint = c.onSystemBubble, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(10.dp))
-            Text(text, color = c.onSystemBubble, fontSize = 13.sp, modifier = Modifier.weight(1f), lineHeight = 17.sp)
-            TextButton(onClick = onAction) { Text(action, color = c.accent, fontWeight = FontWeight.SemiBold) }
-            if (onClose != null) {
-                IconButton(onClick = onClose) {
-                    Icon(Icons.Default.Close, "Dismiss", tint = c.onSystemBubble.copy(alpha = 0.6f), modifier = Modifier.size(18.dp))
-                }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 10.dp, end = 10.dp, top = 10.dp)
+            .card(c, RoundedCornerShape(16.dp))
+            .clickable(onClick = onAction)
+            .padding(start = 10.dp, end = 2.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconTile(icon, size = 36.dp, shape = CircleShape)
+        Spacer(Modifier.width(12.dp))
+        Text(text, color = c.text, fontSize = 13.5.sp, modifier = Modifier.weight(1f), lineHeight = 18.sp)
+        TextButton(onClick = onAction) { Text(action, color = c.primary, fontWeight = FontWeight.SemiBold) }
+        if (onClose != null) {
+            IconButton(onClick = onClose) {
+                Icon(Icons.Default.Close, "Dismiss", tint = c.textSecondary, modifier = Modifier.size(18.dp))
             }
         }
     }

@@ -18,7 +18,37 @@ Each release updates three things together:
 
 Work that is not released yet goes under **Unreleased** at the top.
 
+Then publish the release, so phones can update from Settings › App updates:
+
+```sh
+./gradlew assembleRelease
+git push --follow-tags
+powershell -ExecutionPolicy Bypass -File scripts/publish-release.ps1
+```
+
+The script creates the GitHub release for the tag and attaches the APK as `connect-us-<version>.apk`. The notes are
+this file's section for that version, and the app shows them under "What's new", so write them for the people
+using the app. Android only updates an app from an APK signed with the same key, so build releases on the
+computer whose debug key signed the copies already installed.
+
 ## [Unreleased]
+
+## [1.1.0] - 2026-12-11
+
+### Added
+- Settings › App updates: when a newer version is out on GitHub, tap Update now and Android installs it. It shows what's new, and your chats, pairing and keys stay as they are. The first time, Android asks to allow installs from Connect Us. The app goes to GitHub only to look for and download a new version; nothing about you or your chats is sent.
+- Chat wallpaper of faint love doodles (hearts, love letter, ring, rose, moon, balloon and more), in both light and dark themes.
+- Seven color palettes to choose from in Settings › Colors: Citrus glow (the new default), Midnight citrus, Rose, Iris, Terracotta, Plum + peach and Navy + marigold. Each has a light and a dark version that follows the phone's setting.
+
+### Changed
+- Refreshed look across the app. Citrus glow has a floating top bar, raised cards and soft glows. Every palette gets the new message bubbles, quote boxes, date and call chips, card-style banners, an online dot on the partner's photo, and grouped Settings with icon tiles.
+- Restyled welcome and pairing, call and lock screens to match the chosen palette.
+- The chat's ⋮ menu (Settings, Clear chat) and the long-press message menu are now rounded cards with icon tiles in the palette's colors, with delete actions in red.
+- New app icon: a tangerine chat bubble with a heart on midnight blue, plus a themed (monochrome) icon for Android 13 and later.
+- Status bar icons are now dark in light mode, so they stay readable. They also switch when the phone changes between light and dark while the app is open.
+
+### Fixed
+- Video calls: the flip-camera button now switches straight between the main front and main back camera. On phones with more than one back lens, it used to step through every lens, so a flip could land on a secondary lens and need extra taps to get back to the front.
 
 ## [1.0.0] - 2026-12-11
 
@@ -33,5 +63,6 @@ Work that is not released yet goes under **Unreleased** at the top.
 - Biometric app lock; pairing keys protected by the Android Keystore.
 - Light and dark themes.
 
-[Unreleased]: https://github.com/umang988/connect-us/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/umang988/connect-us/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/umang988/connect-us/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/umang988/connect-us/releases/tag/v1.0.0

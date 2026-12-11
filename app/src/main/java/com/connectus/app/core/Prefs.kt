@@ -108,6 +108,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("relay_only", false)
         set(v) = edit { putBoolean("relay_only", v) }
 
+    /** Color palette picked in Settings (an id from ui.theme.Palette); null means the default. */
+    var paletteId: String?
+        get() = sp.getString("palette", null)
+        set(v) = edit { putString("palette", v) }
+
     var batteryBannerDismissed: Boolean
         get() = sp.getBoolean("battery_banner_dismissed", false)
         set(v) = edit { putBoolean("battery_banner_dismissed", v) }

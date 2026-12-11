@@ -1,6 +1,7 @@
 package com.connectus.app.ui.chat
 
 import android.util.Patterns
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -40,9 +41,6 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
@@ -50,17 +48,23 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -84,12 +88,68 @@ import com.connectus.app.chat.VoicePlayer
 import com.connectus.app.data.Kind
 import com.connectus.app.data.MessageEntity
 import com.connectus.app.data.Status
+import com.connectus.app.ui.common.AppMenu
+import com.connectus.app.ui.common.AppMenuDivider
+import com.connectus.app.ui.common.AppMenuItem
 import com.connectus.app.ui.common.Time
+import com.connectus.app.ui.theme.ChatColors
 import com.connectus.app.ui.theme.LocalChatColors
+import com.connectus.app.ui.theme.fill
 import java.io.File
 import kotlin.math.max
 
 val REACTIONS = listOf("❤️", "😂", "😮", "😢", "🙏", "👍")
+
+/**
+ * Colors for what sits inside one bubble. My bubbles can be a strong color (tangerine, plum,
+ * navy), so their text, quotes and ticks need different colors from their bubbles.
+ */
+@Immutable
+private class Ink(
+    val text: Color,
+    val secondary: Color,
+    /** Links, the voice-note bar and mic, file icons. */
+    val strong: Color,
+    /** Sender name in quotes. */
+    val name: Color,
+    val quote: Color,
+    val tickIdle: Color,
+    val tickRead: Color,
+    val playBg: Brush,
+    val playFg: Color,
+)
+
+private val LocalInk = staticCompositionLocalOf<Ink?> { null }
+
+private fun inkFor(c: ChatColors, mine: Boolean): Ink = if (mine) {
+    Ink(
+        text = c.onBubbleOut,
+        secondary = c.metaOut,
+        strong = c.tick,
+        name = c.onBubbleOut,
+        quote = c.onBubbleOut.copy(alpha = 0.10f),
+        // When "read" is drawn in the text color (Midnight citrus), fade the other states so they differ.
+        tickIdle = if (c.tick == c.onBubbleOut) c.metaOut.copy(alpha = 0.6f) else c.metaOut,
+        tickRead = c.tick,
+        playBg = SolidColor(c.playBg),
+        playFg = c.playFg,
+    )
+} else {
+    Ink(
+        text = c.text,
+        secondary = c.textSecondary,
+        strong = c.primary,
+        name = c.primary,
+        quote = c.quoteIn,
+        tickIdle = c.textSecondary,
+        tickRead = c.tick,
+        playBg = c.accent,
+        playFg = c.onAccent,
+    )
+}
+
+@Composable
+private fun ink(): Ink = LocalInk.current ?: inkFor(LocalChatColors.current, mine = false)
 
 class BubbleActions(
     val onOpenImage: (String) -> Unit,
@@ -120,30 +180,31 @@ fun MessageRow(
     }
     val c = LocalChatColors.current
     var menu by remember { mutableStateOf(false) }
-    val bubbleColor = if (m.fromMe) c.bubbleOut else c.bubbleIn
     val shape = if (m.fromMe) {
-        RoundedCornerShape(topStart = 10.dp, topEnd = if (grouped) 10.dp else 2.dp, bottomStart = 10.dp, bottomEnd = 10.dp)
+        RoundedCornerShape(topStart = 18.dp, topEnd = if (grouped) 18.dp else 6.dp, bottomStart = 18.dp, bottomEnd = 18.dp)
     } else {
-        RoundedCornerShape(topStart = if (grouped) 10.dp else 2.dp, topEnd = 10.dp, bottomStart = 10.dp, bottomEnd = 10.dp)
+        RoundedCornerShape(topStart = if (grouped) 18.dp else 6.dp, topEnd = 18.dp, bottomStart = 18.dp, bottomEnd = 18.dp)
     }
     val complete = m.progress >= 100
     val hasReactions = !m.deleted && (m.myReaction != null || m.theirReaction != null)
+    val ink = remember(c, m.fromMe) { inkFor(c, m.fromMe) }
 
     Row(
         Modifier
             .fillMaxWidth()
-            .background(if (highlighted) c.accent.copy(alpha = 0.18f) else Color.Transparent)
-            .padding(start = 8.dp, end = 8.dp, top = if (grouped) 1.dp else 6.dp, bottom = if (hasReactions) 14.dp else 1.dp),
+            .background(if (highlighted) c.primary.copy(alpha = 0.16f) else Color.Transparent)
+            .padding(start = 10.dp, end = 10.dp, top = if (grouped) 2.dp else 8.dp, bottom = if (hasReactions) 16.dp else 2.dp),
         horizontalArrangement = if (m.fromMe) Arrangement.End else Arrangement.Start,
     ) {
         Box {
-            Surface(
-                color = bubbleColor,
-                shape = shape,
-                shadowElevation = 0.6.dp,
-                modifier = Modifier
+            Box(
+                Modifier
                     .widthIn(min = 64.dp, max = maxWidth)
-                    .clip(shape)
+                    .fill(
+                        if (m.fromMe) c.bubbleOut else c.bubbleIn,
+                        shape,
+                        if (m.fromMe) c.bubbleOutLift else c.bubbleInLift,
+                    )
                     .combinedClickable(
                         onClick = {
                             if (m.deleted) return@combinedClickable
@@ -155,12 +216,15 @@ fun MessageRow(
                         onLongClick = { menu = true },
                     ),
             ) {
-                BubbleContent(m, quoted, partnerName, actions)
+                CompositionLocalProvider(LocalInk provides ink) {
+                    BubbleContent(m, quoted, partnerName, actions)
+                }
             }
             if (hasReactions) {
                 Surface(
-                    color = c.inputBg,
+                    color = c.surface,
                     shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(2.dp, c.wall),
                     shadowElevation = 1.dp,
                     modifier = Modifier
                         .align(if (m.fromMe) Alignment.BottomEnd else Alignment.BottomStart)
@@ -181,16 +245,16 @@ fun MessageRow(
 @Composable
 private fun MessageMenu(m: MessageEntity, expanded: Boolean, onDismiss: () -> Unit, actions: BubbleActions) {
     val c = LocalChatColors.current
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+    AppMenu(expanded = expanded, onDismissRequest = onDismiss) {
         if (!m.deleted) {
-            Row(Modifier.padding(horizontal = 8.dp)) {
+            Row(Modifier.padding(horizontal = 4.dp)) {
                 REACTIONS.forEach { e ->
                     Text(
                         e,
                         fontSize = 24.sp,
                         modifier = Modifier
                             .clip(CircleShape)
-                            .background(if (m.myReaction == e) c.accent.copy(alpha = 0.25f) else Color.Transparent)
+                            .background(if (m.myReaction == e) c.primary.copy(alpha = 0.22f) else Color.Transparent)
                             .clickable {
                                 actions.onReact(m, if (m.myReaction == e) null else e)
                                 onDismiss()
@@ -199,29 +263,17 @@ private fun MessageMenu(m: MessageEntity, expanded: Boolean, onDismiss: () -> Un
                     )
                 }
             }
-            HorizontalDivider()
-            DropdownMenuItem(
-                text = { Text("Reply") },
-                leadingIcon = { Icon(Icons.AutoMirrored.Filled.Reply, null) },
-                onClick = { actions.onReply(m); onDismiss() },
-            )
+            AppMenuDivider()
+            AppMenuItem("Reply", Icons.AutoMirrored.Filled.Reply, onClick = { actions.onReply(m); onDismiss() })
             if (!m.text.isNullOrEmpty()) {
-                DropdownMenuItem(
-                    text = { Text("Copy") },
-                    leadingIcon = { Icon(Icons.Default.ContentCopy, null) },
-                    onClick = { actions.onCopy(m); onDismiss() },
-                )
+                AppMenuItem("Copy", Icons.Default.ContentCopy, onClick = { actions.onCopy(m); onDismiss() })
             }
+            AppMenuDivider()
         }
-        DropdownMenuItem(
-            text = { Text("Delete for me") },
-            leadingIcon = { Icon(Icons.Default.Delete, null) },
-            onClick = { actions.onDeleteForMe(m); onDismiss() },
-        )
+        AppMenuItem("Delete for me", Icons.Default.Delete, danger = true, onClick = { actions.onDeleteForMe(m); onDismiss() })
         if (m.fromMe && !m.deleted) {
-            DropdownMenuItem(
-                text = { Text("Delete for everyone") },
-                leadingIcon = { Icon(Icons.Default.DeleteForever, null) },
+            AppMenuItem(
+                "Delete for everyone", Icons.Default.DeleteForever, danger = true,
                 onClick = { actions.onDeleteForEveryone(m); onDismiss() },
             )
         }
@@ -230,29 +282,29 @@ private fun MessageMenu(m: MessageEntity, expanded: Boolean, onDismiss: () -> Un
 
 @Composable
 private fun BubbleContent(m: MessageEntity, quoted: MessageEntity?, partnerName: String, actions: BubbleActions) {
-    val c = LocalChatColors.current
+    val ink = ink()
     val media = !m.deleted && (m.kind == Kind.IMAGE || m.kind == Kind.VIDEO)
-    Column(Modifier.padding(if (media) 3.dp else 0.dp)) {
+    Column(Modifier.padding(if (media) 4.dp else 0.dp)) {
         if (m.replyToId != null && !m.deleted) {
-            Box(Modifier.padding(start = if (media) 0.dp else 4.dp, end = if (media) 0.dp else 4.dp, top = if (media) 0.dp else 4.dp)) {
-                Quote(quoted, m.fromMe, partnerName, onClick = { actions.onQuoteClick(m.replyToId) })
+            Box(Modifier.padding(start = if (media) 0.dp else 5.dp, end = if (media) 0.dp else 5.dp, top = if (media) 0.dp else 5.dp)) {
+                Quote(quoted, partnerName, onClick = { actions.onQuoteClick(m.replyToId) })
             }
         }
         when {
-            m.deleted -> Box(Modifier.padding(horizontal = 9.dp, vertical = 6.dp)) {
+            m.deleted -> Box(Modifier.padding(horizontal = 12.dp, vertical = 7.dp)) {
                 TextWithMeta(
                     text = AnnotatedString(if (m.fromMe) "You deleted this message" else "This message was deleted"),
                     meta = { Meta(m) },
                     italic = true,
-                    color = c.textSecondary,
-                    leading = { Icon(Icons.Default.Block, null, tint = c.textSecondary, modifier = Modifier.size(16.dp)) },
+                    color = ink.secondary,
+                    leading = { Icon(Icons.Default.Block, null, tint = ink.secondary, modifier = Modifier.size(16.dp)) },
                 )
             }
 
-            m.kind == Kind.TEXT -> Box(Modifier.padding(horizontal = 9.dp, vertical = 6.dp)) {
+            m.kind == Kind.TEXT -> Box(Modifier.padding(horizontal = 12.dp, vertical = 7.dp)) {
                 val text = m.text.orEmpty()
                 TextWithMeta(
-                    text = linkify(text, c.tickRead),
+                    text = linkify(text, ink.strong),
                     meta = { Meta(m) },
                     big = isBigEmoji(text),
                 )
@@ -264,35 +316,28 @@ private fun BubbleContent(m: MessageEntity, quoted: MessageEntity?, partnerName:
             else -> FileContent(m)
         }
         if (media && !m.text.isNullOrEmpty()) {
-            Box(Modifier.padding(horizontal = 6.dp, vertical = 4.dp)) {
-                TextWithMeta(text = linkify(m.text, c.tickRead), meta = { Meta(m) })
+            Box(Modifier.padding(horizontal = 8.dp, vertical = 5.dp)) {
+                TextWithMeta(text = linkify(m.text, ink.strong), meta = { Meta(m) })
             }
         }
     }
 }
 
 @Composable
-private fun Quote(q: MessageEntity?, inOutgoing: Boolean, partnerName: String, onClick: () -> Unit) {
-    val c = LocalChatColors.current
+private fun Quote(q: MessageEntity?, partnerName: String, onClick: () -> Unit) {
+    val ink = ink()
     Row(
         Modifier
             .widthIn(min = 140.dp)
             .height(IntrinsicSize.Min)
-            .clip(RoundedCornerShape(7.dp))
-            .background(if (inOutgoing) c.quoteOut else c.quoteIn)
+            .clip(RoundedCornerShape(13.dp))
+            .background(ink.quote)
             .clickable(onClick = onClick),
     ) {
-        val barColor = if (q?.fromMe == true) c.accent else Color(0xFF7F66FF)
-        Box(
-            Modifier
-                .width(4.dp)
-                .fillMaxHeight()
-                .background(barColor)
-        )
         Column(
             Modifier
                 .weight(1f, fill = false)
-                .padding(horizontal = 8.dp, vertical = 5.dp)
+                .padding(horizontal = 10.dp, vertical = 6.dp)
         ) {
             Text(
                 when {
@@ -300,11 +345,11 @@ private fun Quote(q: MessageEntity?, inOutgoing: Boolean, partnerName: String, o
                     q.fromMe -> "You"
                     else -> partnerName
                 },
-                color = barColor, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                color = ink.name, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
             )
             Text(
                 q?.let { previewText(it) } ?: "Original message not available",
-                color = c.textSecondary, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                color = ink.secondary, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
         }
         val thumb = when (q?.kind) {
@@ -335,17 +380,20 @@ fun previewText(m: MessageEntity): String = when {
 
 @Composable
 private fun Meta(m: MessageEntity, onDark: Boolean = false) {
-    val c = LocalChatColors.current
+    val ink = ink()
     val ctx = LocalContext.current
-    val color = if (onDark) Color.White else c.textSecondary
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(Time.clock(ctx, m.ts), fontSize = 11.sp, color = color)
+        Text(Time.clock(ctx, m.ts), fontSize = 11.5.sp, color = if (onDark) Color.White else ink.secondary)
         if (m.fromMe && !m.deleted) {
             Spacer(Modifier.width(3.dp))
-            StatusIcon(m.status, if (onDark) Color.White else c.textSecondary, c.tickRead)
+            if (onDark) StatusIcon(m.status, Color.White, ReadOnPhoto)
+            else StatusIcon(m.status, ink.tickIdle, ink.tickRead)
         }
     }
 }
+
+/** "Read" ticks over a photo, where the bubble colors don't apply. */
+private val ReadOnPhoto = Color(0xFF7FD3FF)
 
 @Composable
 fun StatusIcon(status: Int, normal: Color, read: Color) {
@@ -373,7 +421,7 @@ private fun TextWithMeta(
     meta: @Composable () -> Unit,
     italic: Boolean = false,
     big: Boolean = false,
-    color: Color = LocalChatColors.current.text,
+    color: Color = ink().text,
     leading: (@Composable () -> Unit)? = null,
 ) {
     val layoutRef = remember { arrayOfNulls<TextLayoutResult>(1) }
@@ -548,7 +596,7 @@ private fun TransferOverlay(m: MessageEntity) {
 
 @Composable
 private fun TransferBadge(m: MessageEntity, dark: Boolean = true) {
-    val fg = if (dark) Color.White else LocalChatColors.current.textSecondary
+    val fg = if (dark) Color.White else ink().secondary
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(contentAlignment = Alignment.Center) {
             if (m.fromMe && m.status == Status.PENDING && m.progress == 0) {
@@ -572,25 +620,35 @@ private fun TransferBadge(m: MessageEntity, dark: Boolean = true) {
 
 @Composable
 private fun AudioContent(m: MessageEntity) {
-    val c = LocalChatColors.current
+    val ink = ink()
     val vp by VoicePlayer.state.collectAsStateWithLifecycle()
     val isThis = vp.id == m.id
     val voice = m.fileName?.startsWith("Voice") == true
     Column(
         Modifier
             .width(260.dp)
-            .padding(start = 4.dp, end = 8.dp, top = 4.dp, bottom = 5.dp)
+            .padding(start = 7.dp, end = 10.dp, top = 7.dp, bottom = 6.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (m.progress < 100) {
-                Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { TransferBadge(m, dark = false) }
+                Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) { TransferBadge(m, dark = false) }
             } else {
-                IconButton(onClick = { m.filePath?.let { VoicePlayer.toggle(m.id, it) } }) {
+                val playing = isThis && vp.playing
+                Box(
+                    Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(ink.playBg)
+                        .clickable(onClickLabel = if (playing) "Pause" else "Play", role = Role.Button) {
+                            m.filePath?.let { VoicePlayer.toggle(m.id, it) }
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
                     Icon(
-                        if (isThis && vp.playing) Icons.Default.Pause else Icons.Default.PlayArrow,
-                        contentDescription = if (isThis && vp.playing) "Pause" else "Play",
-                        tint = c.textSecondary,
-                        modifier = Modifier.size(34.dp),
+                        if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
+                        contentDescription = if (playing) "Pause" else "Play",
+                        tint = ink.playFg,
+                        modifier = Modifier.size(26.dp),
                     )
                 }
             }
@@ -599,22 +657,24 @@ private fun AudioContent(m: MessageEntity) {
                 value = fraction,
                 onValueChange = { if (isThis) VoicePlayer.seek(m.id, it) },
                 colors = SliderDefaults.colors(
-                    thumbColor = if (voice) c.accent else c.textSecondary,
-                    activeTrackColor = c.accent,
-                    inactiveTrackColor = c.textSecondary.copy(alpha = 0.3f),
+                    thumbColor = ink.strong,
+                    activeTrackColor = ink.strong,
+                    inactiveTrackColor = ink.secondary.copy(alpha = 0.35f),
                 ),
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(start = 6.dp),
             )
             if (voice) {
                 Spacer(Modifier.width(4.dp))
-                Icon(Icons.Default.Mic, null, tint = c.accent, modifier = Modifier.size(20.dp))
+                Icon(Icons.Default.Mic, null, tint = ink.strong, modifier = Modifier.size(20.dp))
             }
         }
-        Row(Modifier.fillMaxWidth().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             val shown = if (isThis && vp.positionMs > 0) vp.positionMs.toLong() else m.durationMs
             Text(
                 if (voice) MediaInfo.duration(shown) else (m.fileName ?: "Audio") + " · " + MediaInfo.duration(shown),
-                color = c.textSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = ink.secondary, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
             Meta(m)
@@ -624,31 +684,31 @@ private fun AudioContent(m: MessageEntity) {
 
 @Composable
 private fun FileContent(m: MessageEntity) {
-    val c = LocalChatColors.current
-    Column(Modifier.padding(4.dp)) {
+    val ink = ink()
+    Column(Modifier.padding(5.dp)) {
         Row(
             Modifier
                 .width(260.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(if (m.fromMe) c.quoteOut else c.quoteIn)
+                .clip(RoundedCornerShape(13.dp))
+                .background(ink.quote)
                 .padding(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.AutoMirrored.Filled.InsertDriveFile, null, tint = c.accent, modifier = Modifier.size(34.dp))
+            Icon(Icons.AutoMirrored.Filled.InsertDriveFile, null, tint = ink.strong, modifier = Modifier.size(34.dp))
             Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    m.fileName ?: "Document", color = c.text, fontSize = 14.sp,
+                    m.fileName ?: "Document", color = ink.text, fontSize = 14.sp,
                     maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     MediaInfo.humanSize(m.size) + " · " + (m.fileName?.substringAfterLast('.', "")?.uppercase()?.ifEmpty { null } ?: "FILE"),
-                    color = c.textSecondary, fontSize = 12.sp,
+                    color = ink.secondary, fontSize = 12.sp,
                 )
             }
             if (m.progress < 100) TransferBadge(m, dark = false)
         }
-        Box(Modifier.align(Alignment.End).padding(top = 3.dp, end = 4.dp)) { Meta(m) }
+        Box(Modifier.align(Alignment.End).padding(top = 3.dp, end = 6.dp)) { Meta(m) }
     }
 }
 
@@ -674,20 +734,22 @@ private fun CallRow(m: MessageEntity, onCallBack: (Boolean) -> Unit) {
         horizontalArrangement = Arrangement.Center,
     ) {
         Surface(
-            color = c.systemBubble,
-            shape = RoundedCornerShape(10.dp),
-            shadowElevation = 0.5.dp,
+            color = c.chip,
+            shape = RoundedCornerShape(12.dp),
             onClick = { onCallBack(m.callVideo) },
         ) {
             Row(Modifier.padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     if (m.callVideo) Icons.Default.Videocam else Icons.Default.Call, null,
-                    tint = if (missed) c.missed else c.accent, modifier = Modifier.size(16.dp),
+                    tint = if (missed) c.danger else c.primary, modifier = Modifier.size(16.dp),
                 )
                 Spacer(Modifier.width(8.dp))
-                Text(label, color = if (missed) c.missed else c.onSystemBubble, fontSize = 13.sp)
+                Text(
+                    label, color = if (missed) c.danger else c.onChip, fontSize = 13.sp,
+                    fontWeight = if (missed) FontWeight.Medium else FontWeight.Normal,
+                )
                 Spacer(Modifier.width(8.dp))
-                Text(Time.clock(ctx, m.ts), color = c.textSecondary, fontSize = 11.sp)
+                Text(Time.clock(ctx, m.ts), color = c.onChip, fontSize = 11.5.sp)
             }
         }
     }
@@ -702,10 +764,10 @@ fun DateChip(label: String) {
             .padding(vertical = 8.dp),
         horizontalArrangement = Arrangement.Center,
     ) {
-        Surface(color = c.systemBubble, shape = RoundedCornerShape(8.dp), shadowElevation = 0.5.dp) {
+        Surface(color = c.chip, shape = RoundedCornerShape(10.dp)) {
             Text(
-                label, color = c.onSystemBubble, fontSize = 12.5.sp,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                label, color = c.onChip, fontSize = 12.5.sp, fontWeight = FontWeight.Medium,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
             )
         }
     }
@@ -720,13 +782,13 @@ fun EncryptionNotice() {
             .padding(horizontal = 32.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.Center,
     ) {
-        Surface(color = c.systemBubble, shape = RoundedCornerShape(8.dp), shadowElevation = 0.5.dp) {
-            Row(Modifier.padding(10.dp), verticalAlignment = Alignment.Top) {
-                Icon(Icons.Default.Lock, null, tint = c.onSystemBubble, modifier = Modifier.size(14.dp).offset(y = 2.dp))
+        Surface(color = c.chip, shape = RoundedCornerShape(12.dp)) {
+            Row(Modifier.padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.Top) {
+                Icon(Icons.Default.Lock, null, tint = c.onChip, modifier = Modifier.size(14.dp).offset(y = 2.dp))
                 Spacer(Modifier.width(6.dp))
                 Text(
                     "Messages and calls travel directly between your two phones, end-to-end encrypted. Nothing is stored on any server.",
-                    color = c.onSystemBubble, fontSize = 12.5.sp, textAlign = TextAlign.Center, lineHeight = 17.sp,
+                    color = c.onChip, fontSize = 12.5.sp, textAlign = TextAlign.Center, lineHeight = 17.sp,
                 )
             }
         }

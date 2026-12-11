@@ -24,6 +24,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.connectus.app.Graph
 import com.connectus.app.rtc.CallManager
 import com.connectus.app.ui.theme.ConnectUsTheme
+import com.connectus.app.ui.theme.Palette
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -57,7 +58,7 @@ class CallActivity : ComponentActivity() {
         if (Graph.prefs.blockScreenshots) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
 
         setContent {
-            ConnectUsTheme(darkTheme = true) {
+            ConnectUsTheme(Palette.of(Graph.prefs.paletteId), darkTheme = true) {
                 CallScreen(
                     inPip = inPip.value,
                     onAccept = ::acceptWithPermissions,
