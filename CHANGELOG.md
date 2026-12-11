@@ -33,6 +33,8 @@ computer whose debug key signed the copies already installed.
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-11
+
 ### Added
 - Swipe a message to the right to reply to it. A reply arrow appears as you swipe. When you've gone far enough your phone gives a little tick, and letting go starts your reply with the keyboard open.
 - Swipe a message to the left to delete it. You're asked first: Delete for me, or, for your own messages, Delete for everyone.
@@ -76,6 +78,7 @@ computer whose debug key signed the copies already installed.
 - Biometric app lock; pairing keys protected by the Android Keystore.
 - Light and dark themes.
 
-[Unreleased]: https://github.com/umang988/connect-us/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/umang988/connect-us/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/umang988/connect-us/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/umang988/connect-us/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/umang988/connect-us/releases/tag/v1.0.0
