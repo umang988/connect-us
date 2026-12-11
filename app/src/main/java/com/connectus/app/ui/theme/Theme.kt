@@ -32,6 +32,24 @@ enum class Palette(val id: String, val label: String) {
     }
 }
 
+/** Light or dark, picked in Settings. [System], the default, follows the phone's setting. */
+enum class ThemeMode(val id: String, val label: String) {
+    System("system", "System"),
+    Light("light", "Light"),
+    Dark("dark", "Dark");
+
+    fun isDark(systemDark: Boolean): Boolean = when (this) {
+        System -> systemDark
+        Light -> false
+        Dark -> true
+    }
+
+    companion object {
+        val Default = System
+        fun of(id: String?): ThemeMode = entries.firstOrNull { it.id == id } ?: Default
+    }
+}
+
 /**
  * A soft light painted over the page (Citrus glow). [x] and [y] place its center as a
  * fraction of the page; [radius] is a fraction of the page width.

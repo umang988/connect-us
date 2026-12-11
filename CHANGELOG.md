@@ -33,6 +33,9 @@ computer whose debug key signed the copies already installed.
 
 ## [Unreleased]
 
+### Added
+- Pick light or dark in Settings › Colors. System, the default, still follows your phone.
+
 ## [1.2.0] - 2026-12-11
 
 ### Added

@@ -113,6 +113,11 @@ class Prefs(context: Context) {
         get() = sp.getString("palette", null)
         set(v) = edit { putString("palette", v) }
 
+    /** Light or dark picked in Settings (an id from ui.theme.ThemeMode); null means follow the phone. */
+    var themeModeId: String?
+        get() = sp.getString("theme_mode", null)
+        set(v) = edit { putString("theme_mode", v) }
+
     /** The emojis on the bar that opens when you hold a message (see [QuickReactions]). */
     var quickReactions: List<String>
         get() = QuickReactions.decode(sp.getString("quick_reactions", null))

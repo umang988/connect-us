@@ -53,7 +53,9 @@ import androidx.compose.material.icons.filled.AddReaction
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.BatteryChargingFull
+import androidx.compose.material.icons.filled.BrightnessAuto
 import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Favorite
@@ -61,6 +63,7 @@ import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Person
@@ -132,6 +135,7 @@ import com.connectus.app.ui.theme.ChatColors
 import com.connectus.app.ui.theme.LocalChatColors
 import com.connectus.app.ui.theme.Lift
 import com.connectus.app.ui.theme.Palette
+import com.connectus.app.ui.theme.ThemeMode
 import com.connectus.app.ui.theme.accentFill
 import com.connectus.app.ui.theme.card
 import com.connectus.app.ui.theme.chatColors
@@ -255,14 +259,13 @@ fun SettingsScreen(onBack: () -> Unit) {
 
             Section("Colors")
             Group {
+                ThemeModePicker(
+                    current = remember(version) { ThemeMode.of(prefs.themeModeId) },
+                    onPick = { prefs.themeModeId = it.id },
+                )
                 PalettePicker(
                     current = remember(version) { Palette.of(prefs.paletteId) },
                     onPick = { prefs.paletteId = it.id },
-                )
-                Text(
-                    "Light or dark follows your phone's setting.",
-                    color = c.textSecondary, fontSize = 13.sp, lineHeight = 18.sp,
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
                 )
             }
 
@@ -729,6 +732,56 @@ private fun Toggle(
         Switch(checked = checked, onCheckedChange = null, enabled = enabled)
     }
 }
+
+/** System, Light or Dark as three segments, the chosen one filled like the app's main buttons. */
+@Composable
+private fun ThemeModePicker(current: ThemeMode, onPick: (ThemeMode) -> Unit) {
+    val c = LocalChatColors.current
+    Row(
+        Modifier
+            .padding(start = 16.dp, end = 16.dp, top = 16.dp)
+            .fillMaxWidth()
+            .border(1.dp, c.line, ModeTrack)
+            .padding(4.dp)
+            .selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        ThemeMode.entries.forEach { mode ->
+            val selected = mode == current
+            val tint = if (selected) c.onAccent else c.textSecondary
+            Row(
+                Modifier
+                    .weight(1f)
+                    .heightIn(min = 44.dp)
+                    .then(if (selected) Modifier.accentFill(c, ModeThumb, glow = false) else Modifier.clip(ModeThumb))
+                    .selectable(selected = selected, role = Role.RadioButton, onClick = { onPick(mode) })
+                    .padding(horizontal = 6.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    when (mode) {
+                        ThemeMode.System -> Icons.Default.BrightnessAuto
+                        ThemeMode.Light -> Icons.Default.LightMode
+                        ThemeMode.Dark -> Icons.Default.DarkMode
+                    },
+                    null, tint = tint, modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    mode.label,
+                    color = if (selected) c.onAccent else c.text,
+                    fontSize = 14.sp,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+private val ModeTrack = RoundedCornerShape(16.dp)
+private val ModeThumb = RoundedCornerShape(12.dp)
 
 /** A row of small chat previews, one per palette, drawn in each palette's own colors. */
 @Composable
